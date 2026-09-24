@@ -1,0 +1,179 @@
+/* Science Terminal design tokens
+   What this is, in plain words: every color, font, size, spacing step, corner, shadow and motion timing
+   used by Science Terminal, written as CSS variables. Import this file first; style everything through
+   these names and never type a raw color or size in a component.
+   Dark is the main look. Light is the alternative for the page around the stage; set data-theme="light"
+   on <html> to choose it; dark stays the default. The stage colors (the --st- names) never change:
+   the 3D stage is always a dark room.
+   Generated from one list together with tokens.json, so the two always match. */
+
+/* Fonts. Replace this line with self-hosted font files if the app must work offline; keep the fallbacks. */
+@import url("https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Instrument+Serif:ital@0;1&family=Onest:wght@400;500;600&display=swap");
+
+:root {
+  color-scheme: dark;
+  /* page colors, dark (main look) */
+  --ground: #0B1214;
+  --ground-raised: #101A1D;
+  --ground-sunk: #081013;
+  --ink: #E6EDE9;
+  --ink-2: #A3B3AF;
+  --ink-3: #6C7C79;
+  --line: rgba(196,226,214,.11);
+  --line-strong: rgba(196,226,214,.22);
+  --accent: #A6D4BC;
+  --accent-strong: #C6E8D5;
+  --accent-ink: #0A1712;
+  --accent-wash: rgba(166,212,188,.12);
+  --ion: #6FB5FF;
+  --electron: #E8F0FF;
+  --gas: #E8B27A;
+  --power: #B3A2FF;
+  --ok: #86D3A2;
+  --warn: #EDC36A;
+  --bad: #EE8A78;
+  --glass: rgba(13,21,24,.64);
+  --glass-strong: rgba(12,19,22,.88);
+
+  /* stage colors: the same in both themes */
+  --st-bg: #070D0F;
+  --st-ink: #E9F0EC;
+  --st-ink-2: #A5B5B1;
+  --st-ink-3: #6A7A77;
+  --st-line: rgba(200,230,218,.14);
+  --st-line-strong: rgba(200,230,218,.26);
+  --st-glass: rgba(12,20,23,.62);
+  --st-glass-strong: rgba(10,17,20,.9);
+  --st-accent: #A6D4BC;
+  --st-accent-strong: #CBEBD9;
+  --st-accent-wash: rgba(166,212,188,.14);
+  --st-ion: #6FB5FF;
+  --st-electron: #E8F0FF;
+  --st-gas: #E8B27A;
+  --st-power: #B3A2FF;
+  --st-bad: #EE8A78;
+  --st-warn: #EDC36A;
+  --st-label-bg: rgba(8,14,16,.55);
+
+  /* fonts */
+  --f-ui: 'Onest', ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --f-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --f-doc: 'Instrument Serif', 'Iowan Old Style', Georgia, serif;
+
+  /* text sizes, spacing, corners, sizes and widths */
+  --text-subtitle: clamp(18px, 2.1cqi, 27px);
+  --text-number: 19px;
+  --text-card-title: 15px;
+  --text-body: 13px;
+  --text-body-large: 14px;
+  --text-tag: 13px;
+  --text-label: 10.5px;
+  --text-label-large: 11px;
+  --text-path: 12px;
+  --text-min-projector: 13px;
+  --text-doc-heading: clamp(32px, 4vw, 72px);
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+  --s6: 32px;
+  --s7: 48px;
+  --s8: 64px;
+  --stage-edge: 16px;
+  --page-gutter: 16px;
+  --r-chip: 6px;
+  --r-card: 10px;
+  --r-panel: 14px;
+  --r-stage: 18px;
+  --r-pill: 999px;
+  --card-width: 252px;
+  --view-card-width: 300px;
+  --lens-button: 44px;
+  --panel-width: min(560px, 48%);
+  --bp-phone: 520px;
+  --bp-narrow: 760px;
+  --bp-two-views: 1024px;
+
+  /* line heights, letter spacing, weights */
+  --lh-body: 1.45;
+  --lh-subtitle: 1.35;
+  --lh-page: 1.6;
+  --ls-label: 0.08em;
+  --fw-regular: 400;
+  --fw-medium: 500;
+  --fw-semibold: 600;
+
+  /* glass blur and shadows */
+  --blur-1: blur(14px) saturate(1.2);
+  --blur-2: blur(20px) saturate(1.25);
+  --shadow-1: 0px 8px 24px rgba(0,0,0,.34);
+  --shadow-2: 0px 14px 40px rgba(0,0,0,.45);
+  --shadow-3: 0px 20px 60px rgba(0,0,0,.6);
+  --shadow-card-hover: 0px 18px 44px rgba(0,0,0,.5);
+
+  /* motion */
+  --dur-hover: 150ms;
+  --dur-controls-return: 160ms;
+  --dur-card-fade: 180ms;
+  --dur-subtitle-fade: 350ms;
+  --dur-panel-slide: 420ms;
+  --dur-controls-fade-out: 700ms;
+  --dur-derivation-step: 700ms;
+  --dur-camera-min: 1200ms;
+  --dur-graph-draw: 1400ms;
+  --dur-ghost-fade: 1500ms;
+  --dur-reduced-cut: 200ms;
+  --dur-controls-hide-delay-tour: 2500ms;
+  --dur-camera-max: 2600ms;
+  --dur-value-change: 3000ms;
+  --dur-controls-hide-delay: 4000ms;
+  --dur-subtitle-clear: 4000ms;
+  --dur-ghost-hold: 12000ms;
+  --dur-job-ready-hold: 20000ms;
+  --ease-out: cubic-bezier(0.2,0.8,0.2,1);
+  --ease-in: cubic-bezier(0.42,0,1,1);
+  --ease-inout: cubic-bezier(0.65,0,0.35,1);
+
+  /* opacity */
+  --opacity-added-view-label: 0.8;
+  --opacity-isolate-others: 0.12;
+  --opacity-disabled: 0.55;
+}
+
+/* light alternative for the page around the stage. It is a choice: set data-theme="light" on <html>.
+   Dark stays the default even when the computer is in light mode. */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --ground: #F2F4F1;
+  --ground-raised: #FFFFFF;
+  --ground-sunk: #E8ECE8;
+  --ink: #14201D;
+  --ink-2: #4B5C58;
+  --ink-3: #7A8985;
+  --line: rgba(20,45,38,.12);
+  --line-strong: rgba(20,45,38,.24);
+  --accent: #2E7556;
+  --accent-strong: #1F5A41;
+  --accent-ink: #F2FBF6;
+  --accent-wash: rgba(46,117,86,.10);
+  --ion: #1C6BCB;
+  --electron: #3A4660;
+  --gas: #A5611C;
+  --power: #5E4BCF;
+  --ok: #2F8A55;
+  --warn: #A87A12;
+  --bad: #C0452F;
+  --glass: rgba(255,255,255,.72);
+  --glass-strong: rgba(255,255,255,.93);
+}
+:root[data-theme="dark"] { color-scheme: dark; }
+
+/* less motion when the computer asks for it */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-panel-slide: 1ms;
+    --dur-card-fade: 1ms;
+    /* camera flights become cuts with a short fade (--dur-reduced-cut); see scene-look.js */
+  }
+}
