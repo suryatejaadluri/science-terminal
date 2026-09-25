@@ -208,3 +208,22 @@
   --focus-scene-height: 55dvh;
   --icon-stroke: 1.5;
 }
+
+/* Full-screen stage layout; width categories are read from the stage itself. */
+:root {
+  --dock-gap: 12px;
+  --dock-clearance: 112px;
+  --drawer-width: 368px;
+  --composer-width: 500px;
+  --numbers-width: 456px;
+  --lens-rail-width: 68px;
+  --lens-card-top: 124px;
+  --phone-dock-clearance: 204px;
+  --phone-composer-height: 76px;
+  --subtitle-width: 760px;
+  --subtitle-lines: 2;
+  --z-canvas: 0;
+  --z-chrome: 2;
+  --z-card: 3;
+  --z-drawer: 4;
+}

@@ -43,3 +43,11 @@ Server uses argument-array process spawning, an ephemeral read-only Codex invoca
 ## Later possibilities
 
 The pasted ideas are directions for experiments, not a committed feature backlog: physical failure scenarios, alternative technologies, sourced economic context, mission replay and a map of connected concepts. Prediction and teach-back can be offered when requested. Projector/iPad synchronization, live voice-controlled camera movement and arbitrary lesson generation remain future work.
+
+## Stage interface
+
+The 3D model now fills the window. Floating controls disappear after four seconds of inactivity; moving the pointer, touching the stage or using the keyboard brings them back. The question bar stays visible. Focused controls, open panels and error notices remain available.
+
+Use the right rail for one view at a time: Parts, Flow, Forces, Equation or Economics. The Forces arrow illustrates the calculated thrust direction and magnitude; it is not a force-field solver. The Economics view explains missing evidence without inventing costs. **Adjust** opens the exact parameter sliders. The clock button opens conversation history; **Explanations** opens the existing narrated-video gallery and generation controls. Escape closes an open panel. The topic path describes the current demo rather than a spacecraft-wide navigation hierarchy.
+
+The local design package is the visual source of truth. Phases 1 and 2 are implemented. Guided tours, live graph panels and simultaneous views remain deferred until real research use.

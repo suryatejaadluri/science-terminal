@@ -355,6 +355,17 @@ export function createThrusterScene(container, onSelect = () => {}) {
   const plasma = mesh(chamber, new THREE.SphereGeometry(0.57, 32, 24), plasmaMaterial);
   plasma.scale.x = 1.2; plasma.userData.emitsLight = true;
 
+  // The single Forces lens shows the spacecraft's reaction opposite the outgoing ion beam.
+  const forces = new THREE.Group(); assembly.add(forces);
+  const thrustLook = SCENE_LOOK.forces.thrustArrow;
+  const thrustMaterial = basic(new THREE.Color(thrustLook.color).multiplyScalar(thrustLook.glowMultiplier));
+  const thrustShaft = cylinder(forces, 0.028, 1, thrustMaterial);
+  const thrustHead = mesh(forces, new THREE.ConeGeometry(0.105, 0.25, 20), thrustMaterial);
+  thrustHead.rotation.z = Math.PI / 2;
+  thrustShaft.userData.emitsLight = thrustHead.userData.emitsLight = true;
+  forces.position.set(0.1, 0.95, 0.65);
+  forces.visible = false;
+
   function beamLength(exhaust) {
     const look = SCENE_LOOK.beam.lengthForSpeed;
     return look.minLength + (exhaust - RANGES.exhaustKms[0]) / (RANGES.exhaustKms[1] - RANGES.exhaustKms[0]) * look.extraLength;
@@ -449,6 +460,19 @@ export function createThrusterScene(container, onSelect = () => {}) {
       mat.emissiveIntensity = (id === selected ? SCENE_LOOK.interaction.selectedTint : 0) + (id === hovered ? SCENE_LOOK.interaction.hoverTint : 0);
     });
     flows.visible = state.flow !== false;
+    const particleDim = state.lens === 'parts' ? SCENE_LOOK.interaction.partsViewParticleDim : 1;
+    gasMaterial.opacity = state.lens === 'parts' ? SCENE_LOOK.interaction.partsViewGasDim : 1;
+    ionMaterial.opacity = electronMaterial.opacity = powerMaterial.opacity = particleDim;
+    tailMaterial.opacity = particleDim;
+    forces.visible = state.lens === 'forces';
+    if (forces.visible) {
+      const thrustMN = Number.isFinite(metrics.thrustMN) ? metrics.thrustMN : calculate(state).thrustMN;
+      // Bound the illustration to the model's space; the readout retains the exact physical thrust.
+      const arrowLength = Math.min(thrustLook.maxLength, thrustLook.length(thrustMN));
+      thrustShaft.scale.y = Math.max(0, arrowLength - 0.25);
+      thrustShaft.position.x = -(arrowLength - 0.25) / 2;
+      thrustHead.position.x = -arrowLength + 0.125;
+    }
     const exhaust = Math.max(10, Math.min(60, Number(state.exhaustKms) || 30));
     const power = Math.max(0.2, Math.min(5, Number(state.powerKw) || 1));
     const massFlow = Number.isFinite(metrics.massFlowMgS) ? metrics.massFlowMgS : calculate(state).massFlowMgS;
@@ -499,12 +523,12 @@ export function createThrusterScene(container, onSelect = () => {}) {
     beam.position.set(gridExit, chamber.position.y, 0);
     beamCore.scale.x = beamHalo.scale.x = length;
     for (const [mat, look] of [[beamCoreMaterial, SCENE_LOOK.beam.core], [beamHaloMaterial, SCENE_LOOK.beam.halo]]) {
-      mat.uniforms.uI.value = look.intensity * brightness;
+      mat.uniforms.uI.value = look.intensity * brightness * particleDim;
       mat.uniforms.uTime.value = time;
       mat.uniforms.uFlow.value = exitSpeed;
     }
     plasma.visible = state.flow !== false;
-    plasmaMaterial.uniforms.uI.value = plasmaLook.intensity(power);
+    plasmaMaterial.uniforms.uI.value = plasmaLook.intensity(power) * particleDim;
     lights.plasma.position.copy(chamber.position);
     lights.plasma.intensity = state.flow === false ? 0 : SCENE_LOOK.lights.plasma.intensity(power);
     lights.beam.position.set(gridExit + Math.min(length, 2) / 2, chamber.position.y, 0);

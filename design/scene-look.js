@@ -135,7 +135,7 @@ export const SCENE_LOOK = {
   // The Forces view.
   forces: {
     fieldArrows: { color: '#6FB5FF', glowMultiplier: 1.8 },
-    thrustArrow: { color: '#A6D4BC', glowMultiplier: 1.5, length: thrustMn => 0.3 + (thrustMn / 80) * 1.1 },
+    thrustArrow: { color: '#A6D4BC', glowMultiplier: 1.5, length: thrustMn => 0.3 + (thrustMn / 80) * 1.1, maxLength: 2.8 },
     previousThrustArrow: { color: '#A6D4BC', opacity: 0.22 },
   },
 
