@@ -91,3 +91,25 @@ Phase 3 production-browser gate (2026-09-25):
 - Final `npm test`: 31 passed; `npm run build`: passed; `git diff --check`: clean. Nonfatal bundle-size warning remains (~835kB minified / 217kB gzip). No physical phone, Safari, iPad, projector or subjective audio-listening check was performed.
 
 Implementation stopped at phase 3. No tours, graph panel, simultaneous views or spacecraft-wide navigation was added. Final listener check: port 5187 PID63144 cwd is `/Users/suryatejaadluri/repos/science-terminal`; port 5186 remains PID76472.
+
+## Detail and answer placement follow-up — independent review
+
+Added five tests for `src/answer-preview.js`: decimal quantities remain in the first sentence, empty/null answers give no preview, single sentences retain their exact wording and punctuation, paragraph boundaries remain separate, and previews are exact prefixes without changing the full answer. Unpunctuated input stays intact for the browser's fit decision. `npm test`: **36 passed**; `npm run build`: passed with the existing bundle-size warning (approximately 838 kB minified, 217 kB gzip).
+
+Source review confirms that scene-local anchors are translated back into stage coordinates after reserving space for a detail panel. Scene hit-testing remains local to its canvas. Only one detail surface is opened by the revised handlers, and full answers remain in conversation history. Line-count measurement and actual panel/answer/model separation require the browser review; the pure-function tests do not establish those visual results.
+
+Sentence segmentation uses the browser's `Intl.Segmenter`. Decimal quantities and a tested `e.g.` example are preserved, but some abbreviations can be treated as a sentence boundary by that API. A sixth test now covers a conservative fallback for title-only fragments such as `Dr.`; these show the Read answer button. The full original answer remains available; this is not a general guarantee of perfect prose segmentation. This independent agent did not perform browser interaction or subjective audio playback during the follow-up.
+
+Follow-up browser verification (implementation owner, Chromium/ANGLE Metal):
+
+- Tested long saved answers and short single-sentence answers at **1440 × 900**, **982 × 720**, and **375 × 812**. Screenshots and measured rectangles confirm the answer does not intersect the bottom dock or the open part card, Adjust panel, or conversation. The open detail rectangle does not intersect the reserved scene rectangle; the projected grid point remains outside the panel. Closing details restores the full-stage canvas.
+- At 982px, the answer now occupies x344–966/y465–546 while Adjust occupies x16–316/y124–451. At 375px, the long-answer button occupies y558–594, Adjust y296–546, and the bottom controls start at y606 (the main dock at y662). The former subtitle/efficiency/Reset collision is gone.
+- Verified the complete saved answer remains unchanged and accessible from Read answer. On phone, conversation content scrolls as a single document, with the latest answer opened at its beginning. The exact opening sentence appears only when its measured text fits two lines; no paragraph is line-clamped.
+- Keyboard Tab reveals the phone Reset control inside the scrolling Adjust panel and Enter activates it. Separately scrolled Reset into view and activated it by simulated touch. Escape closes details and restores focus.
+- Mouse beam dragging with the shifted canvas works on both desktop widths; simulated touch works with a card open on phone. Leader coordinates match the shifted model. Existing narrated gallery video playback and saved settings across reload pass at all three sizes. Zero console/page errors in these runs.
+- An independent reviewer inspected all six card/Adjust screenshots and accepted the two collision fixes. Their live browser was unavailable/blocked, so this is **independent visual review**, not independent interactive QA. Browser interaction evidence above is the implementation owner's firsthand run.
+- Phone model is smaller while a detail is open. No physical-phone keyboard, Safari, iPad or projector verification; no subjective audio quality check. The preserved Kokoro clip was played, not regenerated for this layout-only correction.
+
+Local evidence: `.qa/layout-check.json`, `.qa/layout-interactions.json`, and `.qa/verified-layout-{1440,982,375}-{card,adjust,conversation}.png` (ignored local QA artifacts).
+
+Final follow-up gate: **37 tests passed**, production build passed, and `git diff --check` was clean. A real Codex question through the final composer returned a complete answer and the Read answer button opened it; zero browser errors. Existing nonfatal Three.js bundle-size warning remains (~838kB minified / 218kB gzip). Port 5187 remains this repository's PID63144; port 5186 remains PID76472.

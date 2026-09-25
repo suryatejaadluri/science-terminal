@@ -229,3 +229,6 @@
 }
 
 :root { --comparison-tag-width: 320px; }
+
+/* A reserved detail region keeps answers and controls clear of the model. */
+:root { --phone-detail-max: 260px; --scene-min-height: 160px; --answer-preview-size: 14px; }

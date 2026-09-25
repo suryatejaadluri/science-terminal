@@ -264,3 +264,7 @@ This section is for a coding agent building the real Science Terminal.
 4. Guided tours, with subtitles and the take-over behavior.
 5. The flat explanation panel with a live graph (the second panel next to the stage).
 6. Two views and two part cards on big screens, as described in section 9.
+
+### Detail and answer placement
+
+Only one detail surface is open at a time. Reserve real scene space beside it on desktop and above it on a phone; keep a leader attached to a selected part. The answer sits above the measured bottom controls, outside the detail region. Show an exact opening sentence at body size only if it fits two complete lines, with a button to read the full conversation. If that sentence cannot fit, show the button alone. Never clip a paragraph into a subtitle or rewrite it into an unverified summary. Closing details restores the full model stage.
