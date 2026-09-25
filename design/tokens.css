@@ -177,3 +177,34 @@
     /* camera flights become cuts with a short fade (--dur-reduced-cut); see scene-look.js */
   }
 }
+
+/* Implementation dimensions shared by the existing workbench and its floating stage. */
+:root {
+  --line-width: 1px;
+  --focus-width: 2px;
+  --icon-size: 18px;
+  --icon-large: 24px;
+  --status-dot: 6px;
+  --control-height: 36px;
+  --touch-target: 44px;
+  --textarea-min: 48px;
+  --textarea-max: 144px;
+  --legacy-column: 300px;
+  --legacy-gallery: 280px;
+  --legacy-header: 64px;
+  --legacy-scene: 360px;
+  --legacy-conversation: 640px;
+  --message-min: 64px;
+  --gallery-max: 480px;
+  --dialog-max: 1040px;
+  --toast-max: 480px;
+  --dur-toast: 5000ms;
+  --dur-clip-refresh: 3000ms;
+  --overlay-backdrop: rgba(7,13,15,.82);
+}
+
+:root {
+  --video-max-height: 70dvh;
+  --focus-scene-height: 55dvh;
+  --icon-stroke: 1.5;
+}

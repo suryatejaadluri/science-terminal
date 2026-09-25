@@ -4,3 +4,6 @@ dist/
 data/
 public/generated/
 .DS_Store
+
+# Local browser QA evidence and profiles
+.qa/

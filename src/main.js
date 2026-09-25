@@ -1,3 +1,4 @@
+import '../design/tokens.css';
 import './style.css';
 import {DEFAULT_STATE,normalizeState,calculate,PART_IDS} from './model.js';
 import {createThrusterScene} from './scene.js';
@@ -18,7 +19,7 @@ try{const stored=JSON.parse(localStorage.getItem('science-terminal-v1')||'null')
 if(matchMedia('(prefers-reduced-motion: reduce)').matches)state.playing=false;
 function save(){try{localStorage.setItem('science-terminal-v1',JSON.stringify({state,history:history.slice(-30)}));}catch{if(!saveWarning){saveWarning=true;toast('This browser could not save the session.');}}}
 document.getElementById('app').innerHTML=`
-<header class="topbar"><div class="brand">${svg('cube')}<span>SCIENCE <b>TERMINAL</b></span><span class="edition">01</span></div><div class="breadcrumb">Space systems <span>/</span> Electric propulsion</div><button id="focus-mode" class="quiet">${svg('expand')}<span>Focus view</span></button></header>
+<header class="topbar"><div class="brand">${svg('cube')}<span>SCIENCE <b>TERMINAL</b></span><span class="edition">01</span></div><div class="breadcrumb">Research <span>/</span> Ion thruster</div><button id="focus-mode" class="quiet">${svg('expand')}<span>Focus view</span></button></header>
 <main class="terminal">
  <aside class="conversation panel" aria-label="Conversation">
   <div class="panel-head"><span class="eyebrow">THE INVESTIGATION</span><span id="connection" class="connection">Checking Codex</span></div>
@@ -56,7 +57,10 @@ document.getElementById('app').innerHTML=`
 <dialog id="video-dialog"><div class="dialog-header"><div><span class="tiny">EXPLANATION</span><h2 id="video-title"></h2></div><button id="close-video" class="icon-button" aria-label="Close video">${svg('close')}</button></div><video id="video-player" controls playsinline preload="metadata"></video><div class="dialog-footer"><span>Kokoro narration · idealized comparison</span><button id="ask-video" class="link-button">Ask about this moment ↗</button></div></dialog>
 <div id="toast" role="status" class="toast" hidden></div>`;
 
-function toast(text){$('toast').textContent=text;$('toast').hidden=false;clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('toast').hidden=true,5000);}
+const tokenNumber=name=>parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name));
+function layout(){const width=document.documentElement.clientWidth;$('app').dataset.layout=width<=tokenNumber('--bp-narrow')?'phone':width<tokenNumber('--bp-two-views')?'narrow':'wide';}
+layout();window.addEventListener('resize',layout);
+function toast(text){$('toast').textContent=text;$('toast').hidden=false;clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('toast').hidden=true,tokenNumber('--dur-toast'));}
 function setState(patch){state=normalizeState({...state,...patch});renderState();save();}
 function renderState(){
   const m=calculate(state),part=parts[state.selected];
@@ -116,5 +120,5 @@ async function status(){try{const s=await api('/api/status');$('connection').tex
 renderState();try{scene=createThrusterScene($('scene'),id=>setState({selected:id}));}catch(error){$('scene').textContent='The 3D view could not start. The model controls and conversation remain available.';console.error(error);}
 let last=performance.now();function frame(now){const dt=Math.min((now-last)/1000,.06);last=now;scene?.update(state,calculate(state),dt);requestAnimationFrame(frame);}requestAnimationFrame(frame);
 window.addEventListener('pagehide',()=>{save();scene?.dispose();});
-await Promise.allSettled([status(),refreshClips()]);setInterval(refreshClips,3000);
+await Promise.allSettled([status(),refreshClips()]);setInterval(refreshClips,tokenNumber('--dur-clip-refresh'));
 window.scienceTerminal={getState:()=>({...state}),getMetrics:()=>calculate(state),setState,getHistory:()=>history.map(m=>({...m})),getClips:()=>clips.map(c=>({...c}))};

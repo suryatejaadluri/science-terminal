@@ -36,3 +36,15 @@ The replacement checks passed:
 - The inspected poster is readable and unclipped. Narration and captions explicitly distinguish equal total impulse from a complete mission or identical spacecraft change in velocity.
 
 This was read-only artifact and renderer inspection, including decoded frame sampling and audio structure checks. No narration was played, no new job or external AI call was initiated by QA, and no external source was freshly verified. No unresolved scientific inconsistency was found within this fixed-power, equal-efficiency comparison scope.
+
+## Design phase 1 — independent review, September 25, 2026
+
+Independently reran `npm test`: **20 passed, 0 failed**. Reran `npm run build`: passed. Vite reports a non-fatal bundle-size warning for the Three.js/postprocessing bundle (approximately 818 kB minified, 211 kB gzip); these checks do not establish performance on a physical phone.
+
+Reviewed the phase-1 source diff against the handoff. Interface styling imports the design tokens; all CSS variable references in `src/style.css` resolve to definitions in `design/tokens.css`. Scene materials, environment, light setup, bloom, particle colors and beam appearance come from `design/scene-look.js`. The exhaust-speed geometry maps the application's preserved 10–60 km/s range. Reduced-motion preferences stop repeated particle animation and remove orbit damping. Renderer cleanup disposes the added environment, textures and postprocessing resources.
+
+The physical model, server, chat schema, renderer script and existing tests are unchanged in this phase. Existing test coverage therefore still exercises conservation and SI units, state bounds, presentation/physics separation, schema validation, request cancellation, origin protection and clip-job persistence. No tests were weakened or deleted.
+
+This independent gate covers source review, automated tests and production compilation. Laptop/phone visual checks, live Codex requests, video generation, Kokoro playback and saved browser settings require the implementation agent's separate browser evidence; none is claimed by this section.
+
+Phase 1 browser gate (2026-09-25): Chromium at 1440 × 900 and 375 × 812, production build served by this repository on 5187. Both had a visible WebGL model, no horizontal overflow and zero console/page errors. Exercised all five component controls, explode, flows, pause, reset camera, model values, saved-state reload and existing narrated video metadata/playback. Compared the local design-reference stage and inspected screenshots; corrected metal bloom using a separate emissive pass. Screenshot capture produced SwiftShader GPU readback performance warnings only. `npm test` (20/20) and `npm run build` passed again after that correction. The build emits a nonfatal JavaScript bundle-size warning. No hardware-phone, projector or iPad check was performed. PID76472 on 5186 was unchanged; old 5187 PID82231 was replaced by this repo's PID63144 after cwd verification.

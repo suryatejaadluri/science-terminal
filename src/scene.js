@@ -1,5 +1,13 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { SCENE_LOOK, PHYSICS_COLORS, makeMaterial, applyRendererLook, applyEnvironment, addLights, makeBloomPass } from '../design/scene-look.js';
+import { calculate, RANGES } from './model.js';
 
 // Illustrative, open-section gridded ion thruster, not a field/particle solver.
 // Mechanism: NASA Ion Propulsion fact sheet PS-01628, pp. 1–2:
@@ -8,10 +16,10 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 export function createThrusterScene(container, onSelect = () => {}) {
   const notice = document.createElement('div');
   notice.setAttribute('role', 'status');
-  notice.style.cssText = 'padding:24px;color:#eef1e8;font:14px/1.6 system-ui;';
+  notice.className = 'scene-notice';
   let renderer;
   try {
-    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+    renderer = new THREE.WebGLRenderer({ antialias: SCENE_LOOK.renderer.antialias, alpha: false });
   } catch {
     notice.textContent = 'The 3D assembly needs WebGL. Component descriptions and the lesson controls remain available.';
     container.append(notice);
@@ -21,35 +29,72 @@ export function createThrusterScene(container, onSelect = () => {}) {
   const canvas = renderer.domElement;
   canvas.style.cssText = 'display:block;width:100%;height:100%;touch-action:none;outline:none';
   canvas.setAttribute('aria-label', 'Gridded ion thruster assembly. Drag to orbit, pinch or scroll to zoom, and click a component to inspect it. Equivalent component controls are provided beside the view.');
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  renderer.setClearColor(0x101719, 1);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.22;
   container.append(canvas);
   const scene = new THREE.Scene();
+  applyRendererLook(THREE, renderer, scene);
+  const environment = applyEnvironment(THREE, renderer, scene, RoomEnvironment);
+  const lights = addLights(THREE, scene, { powerKw: 1 });
+  const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let reducedMotion = motionPreference.matches;
   const camera = new THREE.OrthographicCamera(-5, 5, 3.4, -3.4, 0.05, 70);
   const controls = new OrbitControls(camera, canvas);
-  controls.enableDamping = true;
-  controls.dampingFactor = 0.09;
+  controls.enableDamping = !reducedMotion;
+  controls.dampingFactor = SCENE_LOOK.camera.damping;
   controls.enablePan = false;
-  controls.minZoom = 0.6;
-  controls.maxZoom = 3.8;
-  controls.minPolarAngle = 0.25;
-  controls.maxPolarAngle = Math.PI * 0.84;
+  controls.minZoom = SCENE_LOOK.camera.minZoom;
+  controls.maxZoom = SCENE_LOOK.camera.maxZoom;
+  controls.minPolarAngle = SCENE_LOOK.camera.minPolarAngle;
+  controls.maxPolarAngle = SCENE_LOOK.camera.maxPolarAngle;
   controls.autoRotate = false;
-  scene.add(new THREE.HemisphereLight(0xe8f2e8, 0x26302e, 2.0));
-  const key = new THREE.DirectionalLight(0xf2f0dd, 3.7);
-  key.position.set(2, 5, 6); scene.add(key);
-  const rim = new THREE.DirectionalLight(0xa6d4bc, 2.5);
-  rim.position.set(-4, 2, -4); scene.add(rim);
-  const fill = new THREE.DirectionalLight(0xecb780, 1.1);
-  fill.position.set(5, -2, 1); scene.add(fill);
+  const motionChanged = event => { reducedMotion = event.matches; controls.enableDamping = !reducedMotion; };
+  motionPreference.addEventListener('change', motionChanged);
+  // Render bloom separately so metal reflections never acquire an emissive halo.
+  const bloomComposer = new EffectComposer(renderer);
+  bloomComposer.renderToScreen = false;
+  const bloom = makeBloomPass(THREE, UnrealBloomPass, container.clientWidth || 1, container.clientHeight || 1);
+  bloomComposer.addPass(new RenderPass(scene, camera));
+  bloomComposer.addPass(bloom);
+  const composer = new EffectComposer(renderer);
+  composer.addPass(new RenderPass(scene, camera));
+  const composite = new ShaderPass(new THREE.ShaderMaterial({
+    uniforms: { baseTexture: { value: null }, bloomTexture: { value: bloomComposer.renderTarget2.texture } },
+    vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+    fragmentShader: `uniform sampler2D baseTexture; uniform sampler2D bloomTexture; varying vec2 vUv;
+      void main(){ gl_FragColor=texture2D(baseTexture,vUv)+vec4(texture2D(bloomTexture,vUv).rgb,0.0); }`,
+  }), 'baseTexture');
+  composer.addPass(composite);
+  composer.addPass(new OutputPass());
+  const bloomMask = new THREE.MeshBasicMaterial({ color: SCENE_LOOK.compositing.maskColor, side: THREE.DoubleSide, fog: false });
+  const maskColor = new THREE.Color(SCENE_LOOK.compositing.maskColor);
+  const maskedMaterials = new Map();
+  const emitters = [];
+  function renderScene() {
+    const background = scene.background, fog = scene.fog;
+    scene.background = maskColor; scene.fog = null;
+    scene.traverse(object => {
+      if ((object.isMesh || object.isSprite || object.isLine) && !object.userData.emitsLight) {
+        maskedMaterials.set(object, object.material); object.material = bloomMask;
+      }
+    });
+    bloomComposer.render();
+    maskedMaterials.forEach((mat, object) => { object.material = mat; });
+    maskedMaterials.clear();
+    scene.background = background; scene.fog = fog;
+    // The bloom image already contains the original emitter. Hide it in the base pass to avoid doubling it to white.
+    scene.traverse(object => {
+      if (object.userData.emitsLight && object.visible) { emitters.push(object); object.visible = false; }
+    });
+    composer.render();
+    emitters.forEach(object => { object.visible = true; });
+    emitters.length = 0;
+  }
 
   const assembly = new THREE.Group(); scene.add(assembly);
   const parts = new Map();
   const geometries = new Set();
   const materials = new Set();
+  const textures = new Set();
   const shaded = [];
   let disposed = false;
   let contextLost = false;
@@ -61,12 +106,12 @@ export function createThrusterScene(container, onSelect = () => {}) {
   let lastConnections = -1;
   const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
 
-  function material(color, metalness = 0.5, roughness = 0.4, extra = {}) {
-    const mat = new THREE.MeshStandardMaterial({ color, metalness, roughness, ...extra });
+  function material(name, extra = {}) {
+    const mat = makeMaterial(THREE, name, extra);
     materials.add(mat); return mat;
   }
   function basic(color, extra = {}) {
-    const mat = new THREE.MeshBasicMaterial({ color, toneMapped: false, ...extra });
+    const mat = new THREE.MeshBasicMaterial({ ...(color === undefined ? {} : { color }), toneMapped: false, ...extra });
     materials.add(mat); return mat;
   }
   function part(id, position, offset) {
@@ -83,8 +128,8 @@ export function createThrusterScene(container, onSelect = () => {}) {
     item.position.set(...position);
     group.add(item); return item;
   }
-  function partMaterial(id, color, metalness = 0.5, roughness = 0.4, extra = {}) {
-    const mat = material(color, metalness, roughness, extra);
+  function partMaterial(id, name, extra = {}) {
+    const mat = material(name, { emissive: PHYSICS_COLORS.sage, emissiveIntensity: 0, ...extra });
     shaded.push({ id, mat }); return mat;
   }
   const box = (g, size, mat, p) => mesh(g, new THREE.BoxGeometry(...size), mat, p);
@@ -96,16 +141,31 @@ export function createThrusterScene(container, onSelect = () => {}) {
     const item = mesh(g, new THREE.TorusGeometry(radius, tube, 10, 56), mat, p);
     item.rotation.y = Math.PI / 2; return item;
   }
-  const dark = material(0x263534, 0.55, 0.4);
-  const ceramic = material(0xe6e3d0, 0.1, 0.6);
-  const fastener = material(0x789187, 0.8, 0.3);
-  const gasMaterial = basic(0xecb780);
-  const ionMaterial = basic(0xa6d4bc);
-  const electronMaterial = basic(0xecf4ee);
-  const powerMaterial = basic(0x98afdc);
+  const dark = material('darkAnodized');
+  const ceramic = material('ceramic');
+  const fastener = material('machinedSteel');
+  // Shared soft sprite texture keeps dots round and glow confined to the flowing particles.
+  const spriteCanvas = document.createElement('canvas');
+  const spriteSize = SCENE_LOOK.particles.spriteTextureSize;
+  spriteCanvas.width = spriteCanvas.height = spriteSize;
+  const spriteContext = spriteCanvas.getContext('2d');
+  const gradient = spriteContext.createRadialGradient(spriteSize / 2, spriteSize / 2, 0, spriteSize / 2, spriteSize / 2, spriteSize / 2);
+  gradient.addColorStop(0, SCENE_LOOK.particles.spriteCenter);
+  gradient.addColorStop(1, SCENE_LOOK.particles.spriteEdge);
+  spriteContext.fillStyle = gradient; spriteContext.fillRect(0, 0, spriteSize, spriteSize);
+  const spriteTexture = new THREE.CanvasTexture(spriteCanvas); textures.add(spriteTexture);
+  function particleMaterial(color, intensity = 1) {
+    const mat = new THREE.SpriteMaterial({ map: spriteTexture, color: new THREE.Color(color).multiplyScalar(intensity),
+      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+    materials.add(mat); return mat;
+  }
+  const gasMaterial = particleMaterial(PHYSICS_COLORS.gas);
+  const ionMaterial = particleMaterial(PHYSICS_COLORS.ionHot, SCENE_LOOK.particles.headGlowMultiplier);
+  const electronMaterial = particleMaterial(PHYSICS_COLORS.electron, SCENE_LOOK.particles.headGlowMultiplier);
+  const powerMaterial = particleMaterial(PHYSICS_COLORS.power, SCENE_LOOK.particles.headGlowMultiplier);
 
   const tank = part('tank', [-2.5, 0.25, -0.12], [-0.85, 0.3, -0.06]);
-  const tankMetal = partMaterial('tank', 0x70877d, 0.72, 0.31);
+  const tankMetal = partMaterial('tank', 'tankSteel');
   cylinder(tank, 0.47, 0.76, tankMetal);
   for (const x of [-0.38, 0.38]) {
     const cap = mesh(tank, new THREE.SphereGeometry(0.47, 32, 20), tankMetal, [x, 0, 0]);
@@ -117,7 +177,7 @@ export function createThrusterScene(container, onSelect = () => {}) {
   box(tank, [0.13, 0.16, 0.2], fastener, [0.81, -0.08, 0]);
 
   const ppu = part('ppu', [-1.9, -1.13, 0.22], [-0.45, -0.53, 0.35]);
-  const ppuMetal = partMaterial('ppu', 0x4a6059, 0.65, 0.38);
+  const ppuMetal = partMaterial('ppu', 'darkAnodized');
   box(ppu, [1.14, 0.55, 0.78], ppuMetal, [0, 0, 0]);
   box(ppu, [1.18, 0.05, 0.82], dark, [0, -0.3, 0]);
   for (let i = 0; i < 8; i++) box(ppu, [0.045, 0.16, 0.73], ppuMetal, [-0.48 + i * 0.137, 0.34, 0]);
@@ -128,7 +188,7 @@ export function createThrusterScene(container, onSelect = () => {}) {
   }
 
   const chamber = part('chamber', [0, 0.13, 0], [-0.16, 0, 0]);
-  const chamberMetal = partMaterial('chamber', 0x75877e, 0.65, 0.4, { side: THREE.DoubleSide });
+  const chamberMetal = partMaterial('chamber', 'machinedSteel', { side: THREE.DoubleSide });
   // A deliberate open section reveals the discharge cavity, rather than a solid can.
   const shell = mesh(chamber, new THREE.CylinderGeometry(0.7, 0.7, 1.66, 56, 1, true, 0, Math.PI * 2 - 1.95), chamberMetal);
   shell.rotation.z = -Math.PI / 2;
@@ -145,8 +205,8 @@ export function createThrusterScene(container, onSelect = () => {}) {
   for (const z of [-0.46, 0.46]) box(chamber, [0.19, 0.19, 0.14], dark, [-0.57, -0.68, z]);
 
   const grids = part('grids', [0.91, 0.13, 0], [1.06, 0, 0]);
-  const screenMetal = partMaterial('grids', 0xa6d4bc, 0.65, 0.36);
-  const accelMetal = partMaterial('grids', 0xd1a576, 0.72, 0.34);
+  const screenMetal = partMaterial('grids', 'molybdenumGrid');
+  const accelMetal = partMaterial('grids', 'carbonGrid');
   function perforatedGrid(mat, x) {
     const plate = new THREE.Shape();
     plate.absarc(0, 0, 0.69, 0, Math.PI * 2, false);
@@ -168,22 +228,36 @@ export function createThrusterScene(container, onSelect = () => {}) {
     cylinder(grids, 0.026, 0.2, ceramic, [0.09, 0.76 * Math.sin(angle), 0.76 * Math.cos(angle)]));
 
   const neutralizer = part('neutralizer', [1.17, 1.05, 0.05], [0.65, 0.55, 0.2]);
-  const neutralizerMetal = partMaterial('neutralizer', 0xb9bbab, 0.65, 0.38);
+  const neutralizerMetal = partMaterial('neutralizer', 'machinedSteel');
   cylinder(neutralizer, 0.13, 0.54, neutralizerMetal);
   cylinder(neutralizer, 0.16, 0.15, ceramic, [-0.26, 0, 0]);
   cylinder(neutralizer, 0.073, 0.16, dark, [0.34, 0, 0]);
   ring(neutralizer, 0.076, 0.018, accelMetal, [0.43, 0, 0]);
   box(neutralizer, [0.26, 0.25, 0.12], dark, [-0.14, -0.23, 0]);
 
-  // Sparse guide lines provide orientation; they are not a vacuum-chamber model.
-  const floor = new THREE.GridHelper(12, 24, 0x304038, 0x202d29);
-  floor.position.set(0, -2.27, -0.5);
-  floor.material.transparent = true; floor.material.opacity = 0.2;
-  materials.add(floor.material); geometries.add(floor.geometry); scene.add(floor);
+  // A ground plane and painted contact shadow anchor the schematic without pretending to be a test chamber.
+  const floorMaterial = new THREE.MeshStandardMaterial(SCENE_LOOK.ground.floor); materials.add(floorMaterial);
+  const floor = mesh(scene, new THREE.PlaneGeometry(60, 60), floorMaterial, [0, -2.28, -0.5]);
+  floor.rotation.x = -Math.PI / 2;
+  const floorLook = SCENE_LOOK.ground.grid;
+  const grid = new THREE.GridHelper(floorLook.size, floorLook.divisions, floorLook.colorCenter, floorLook.colorLines);
+  grid.position.set(0, -2.27, -0.5);
+  grid.material.transparent = true; grid.material.opacity = floorLook.opacity;
+  materials.add(grid.material); geometries.add(grid.geometry); scene.add(grid);
+  const shadowCanvas = document.createElement('canvas');
+  const shadowLook = SCENE_LOOK.ground.shadow;
+  shadowCanvas.width = shadowCanvas.height = shadowLook.textureSize;
+  const shadowContext = shadowCanvas.getContext('2d'), halfShadow = shadowLook.textureSize / 2;
+  const shadowGradient = shadowContext.createRadialGradient(halfShadow, halfShadow, 0, halfShadow, halfShadow, halfShadow);
+  shadowGradient.addColorStop(0, shadowLook.center); shadowGradient.addColorStop(1, shadowLook.edge);
+  shadowContext.fillStyle = shadowGradient; shadowContext.fillRect(0, 0, shadowLook.textureSize, shadowLook.textureSize);
+  const shadowTexture = new THREE.CanvasTexture(shadowCanvas); textures.add(shadowTexture);
+  const shadow = mesh(scene, new THREE.PlaneGeometry(7.2, 3.4), basic(undefined, { map: shadowTexture, transparent: true, depthWrite: false }), [-0.8, -2.26, 0]);
+  shadow.rotation.x = -Math.PI / 2;
 
   const links = new THREE.Group(); assembly.add(links);
-  const tubeMaterial = material(0x977c5c, 0.5, 0.4);
-  const wireMaterial = material(0x35473f, 0.4, 0.55);
+  const tubeMaterial = material('copper');
+  const wireMaterial = material('darkAnodized');
   const linkMeshes = [];
   const powerCurves = [];
   let gasCurve;
@@ -217,41 +291,99 @@ export function createThrusterScene(container, onSelect = () => {}) {
   }
 
   const flows = new THREE.Group(); assembly.add(flows);
-  const sphere = new THREE.SphereGeometry(0.035, 10, 8);
-  const ionShape = new THREE.SphereGeometry(0.029, 10, 8);
-  const electronShape = new THREE.SphereGeometry(0.023, 8, 6);
-  const gasDots = Array.from({ length: 7 }, () => mesh(flows, sphere, gasMaterial));
-  const chamberNeutrals = Array.from({ length: 4 }, () => mesh(flows, sphere, gasMaterial));
+  function dot(mat, size) {
+    const item = new THREE.Sprite(mat);
+    item.scale.setScalar(size * SCENE_LOOK.particles.worldSizePerPixel);
+    item.userData.emitsLight = true;
+    flows.add(item); return item;
+  }
+  const gasDots = Array.from({ length: 7 }, () => dot(gasMaterial, SCENE_LOOK.particles.gas.size));
+  const chamberNeutrals = Array.from({ length: 12 }, () => dot(gasMaterial, SCENE_LOOK.particles.gas.size));
   const ions = Array.from({ length: 45 }, (_, i) => {
-    const dot = mesh(flows, ionShape, ionMaterial);
-    dot.userData.lane = i % 9; dot.userData.slot = Math.floor(i / 9); return dot;
+    const item = dot(ionMaterial, SCENE_LOOK.particles.ions.size);
+    item.userData.lane = i % 9; item.userData.slot = Math.floor(i / 9); return item;
   });
-  const electrons = Array.from({ length: 8 }, () => mesh(flows, electronShape, electronMaterial));
-  const powerDots = Array.from({ length: 6 }, () => mesh(flows, electronShape, powerMaterial));
-  const internalElectrons = Array.from({ length: 5 }, () => mesh(flows, electronShape, electronMaterial));
+  const electrons = Array.from({ length: 8 }, () => dot(electronMaterial, SCENE_LOOK.particles.electrons.size));
+  const powerDots = Array.from({ length: 6 }, () => dot(powerMaterial, SCENE_LOOK.particles.electrons.size));
+  const internalElectrons = Array.from({ length: 16 }, () => dot(electronMaterial, SCENE_LOOK.particles.electrons.size));
+  const tailGeometry = new THREE.BufferGeometry();
+  tailGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(ions.length * 6), 3).setUsage(THREE.DynamicDrawUsage));
+  tailGeometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(ions.length * 6), 3).setUsage(THREE.DynamicDrawUsage));
+  const tailMaterial = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+  materials.add(tailMaterial); geometries.add(tailGeometry);
+  const tails = new THREE.LineSegments(tailGeometry, tailMaterial); tails.frustumCulled = false; tails.userData.emitsLight = true; flows.add(tails);
+  const tailColor = new THREE.Color(PHYSICS_COLORS.ion).multiplyScalar(SCENE_LOOK.particles.tailGlowMultiplier);
+
+  // This luminous envelope is a schematic of the beam, not a computed plasma density or field.
+  const beam = new THREE.Group(); flows.add(beam);
+  const shader = SCENE_LOOK.beam.shader;
+  function beamMaterial(look) {
+    const mat = new THREE.ShaderMaterial({
+      uniforms: { uColor: { value: new THREE.Color(look.color) }, uI: { value: look.intensity }, uTime: { value: 0 }, uFlow: { value: 1 } },
+      vertexShader: `varying vec2 vUv; varying vec3 vN; varying vec3 vV;
+        void main(){ vUv=uv; vec4 mv=modelViewMatrix*vec4(position,1.); vN=normalize(normalMatrix*normal); vV=normalize(-mv.xyz); gl_Position=projectionMatrix*mv; }`,
+      fragmentShader: `uniform vec3 uColor; uniform float uI; uniform float uTime; uniform float uFlow;
+        varying vec2 vUv; varying vec3 vN; varying vec3 vV;
+        void main(){ float c=abs(dot(normalize(vN),normalize(vV))); float y=vUv.y;
+          float core=pow(c,${shader.edgePower.toFixed(2)});
+          float fall=pow(1.0-y,${shader.falloffPower.toFixed(2)})*smoothstep(0.0,${shader.entranceSoftness.toFixed(2)},y);
+          float stripe=${shader.stripeBase.toFixed(2)}+${shader.stripeStrength.toFixed(2)}*sin(y*${shader.stripeFrequency.toFixed(2)}-uTime*uFlow*${shader.stripeSpeed.toFixed(2)});
+          float a=core*fall*stripe*uI; gl_FragColor=vec4(uColor*a*(${shader.glowBase.toFixed(2)}+${shader.glowGain.toFixed(2)}*core),a); }`,
+      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false,
+    });
+    materials.add(mat); return mat;
+  }
+  function beamGeometry(look) {
+    const geo = new THREE.CylinderGeometry(look.endRadius, look.startRadius, 1, 56, 1, true);
+    geo.translate(0, 0.5, 0); geo.rotateZ(-Math.PI / 2); return geo;
+  }
+  const beamCoreMaterial = beamMaterial(SCENE_LOOK.beam.core);
+  const beamHaloMaterial = beamMaterial(SCENE_LOOK.beam.halo);
+  const beamCore = mesh(beam, beamGeometry(SCENE_LOOK.beam.core), beamCoreMaterial);
+  const beamHalo = mesh(beam, beamGeometry(SCENE_LOOK.beam.halo), beamHaloMaterial);
+  beamCore.userData.emitsLight = beamHalo.userData.emitsLight = true;
+  const plasmaLook = SCENE_LOOK.plasma;
+  const plasmaMaterial = new THREE.ShaderMaterial({
+    uniforms: { uColor: { value: new THREE.Color(plasmaLook.color) }, uI: { value: 1 } },
+    vertexShader: `varying vec3 vN; varying vec3 vV; void main(){ vec4 mv=modelViewMatrix*vec4(position,1.); vN=normalize(normalMatrix*normal); vV=normalize(-mv.xyz); gl_Position=projectionMatrix*mv; }`,
+    fragmentShader: `uniform vec3 uColor; uniform float uI; varying vec3 vN; varying vec3 vV;
+      void main(){ float f=pow(abs(dot(normalize(vN),normalize(vV))),${plasmaLook.edgePower.toFixed(2)});
+        float a=f*uI*${plasmaLook.opacity.toFixed(2)}; gl_FragColor=vec4(uColor*a*${plasmaLook.glowMultiplier.toFixed(2)},a); }`,
+    transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
+  });
+  materials.add(plasmaMaterial);
+  const plasma = mesh(chamber, new THREE.SphereGeometry(0.57, 32, 24), plasmaMaterial);
+  plasma.scale.x = 1.2; plasma.userData.emitsLight = true;
+
+  function beamLength(exhaust) {
+    const look = SCENE_LOOK.beam.lengthForSpeed;
+    return look.minLength + (exhaust - RANGES.exhaustKms[0]) / (RANGES.exhaustKms[1] - RANGES.exhaustKms[0]) * look.extraLength;
+  }
 
   function fitCamera(reset = false) {
     const width = Math.max(1, container.clientWidth || 650);
     const height = Math.max(1, container.clientHeight || 430);
-    const center = exploded ? v3(0.28, -0.04, 0) : v3(0.15, -0.06, 0);
+    const center = exploded ? v3(1.5, -0.04, 0) : v3(1.35, -0.06, 0);
     const direction = reset ? v3(3.1, 2.8, 8.5).normalize() : camera.position.clone().sub(controls.target).normalize();
     controls.target.copy(center);
     camera.position.copy(center).addScaledVector(direction, 16);
     camera.lookAt(center); camera.updateMatrixWorld();
     const min = exploded ? v3(-4.15, -2.12, -0.9) : v3(-3.3, -1.53, -0.85);
-    const max = exploded ? v3(4.9, 1.9, 1.1) : v3(3.55, 1.48, 0.95);
+    const max = exploded ? v3(7.75, 1.9, 1.3) : v3(6.55, 1.48, 1.3);
     let x = 0, y = 0;
     for (const xx of [min.x, max.x]) for (const yy of [min.y, max.y]) for (const zz of [min.z, max.z]) {
       const projected = v3(xx, yy, zz).applyMatrix4(camera.matrixWorldInverse);
       x = Math.max(x, Math.abs(projected.x)); y = Math.max(y, Math.abs(projected.y));
     }
     const aspect = width / height;
-    const halfY = Math.max(y, x / aspect) * 1.08;
+    const halfY = Math.max(y, x / aspect) * SCENE_LOOK.camera.fitPadding;
     camera.left = -halfY * aspect; camera.right = halfY * aspect;
     camera.top = halfY; camera.bottom = -halfY;
     if (reset) camera.zoom = 1;
     camera.updateProjectionMatrix();
     renderer.setSize(width, height, false);
+    composer.setSize(width, height);
+    bloomComposer.setSize(width, height);
     controls.update();
   }
   function resize() { if (!disposed) fitCamera(false); }
@@ -274,7 +406,7 @@ export function createThrusterScene(container, onSelect = () => {}) {
   }
   const down = event => { if (event.button === 0) pointerDown = { x: event.clientX, y: event.clientY, id: event.pointerId }; };
   const up = event => {
-    if (pointerDown?.id === event.pointerId && Math.hypot(event.clientX - pointerDown.x, event.clientY - pointerDown.y) < 6) {
+    if (pointerDown?.id === event.pointerId && Math.hypot(event.clientX - pointerDown.x, event.clientY - pointerDown.y) < SCENE_LOOK.interaction.clickTolerancePixels) {
       const id = hit(event); if (id) onSelect(id);
     }
     pointerDown = null;
@@ -301,11 +433,11 @@ export function createThrusterScene(container, onSelect = () => {}) {
   function update(state = {}, metrics = {}, dtSeconds = 0) {
     if (disposed || contextLost) return;
     const dt = Math.max(0, Math.min(0.1, Number.isFinite(dtSeconds) ? dtSeconds : 0));
-    if (state.playing !== false) time += dt;
+    if (state.playing !== false && !reducedMotion) time += dt;
     if (exploded !== Boolean(state.exploded)) {
       exploded = Boolean(state.exploded); fitCamera(false);
     }
-    explosion = THREE.MathUtils.lerp(explosion, exploded ? 1 : 0, 1 - Math.exp(-dt * 8));
+    explosion = reducedMotion ? Number(exploded) : THREE.MathUtils.lerp(explosion, Number(exploded), 1 - Math.exp(-dt * SCENE_LOOK.interaction.fadeRatePerSecond));
     if (Math.abs(explosion - (exploded ? 1 : 0)) < 0.001) explosion = exploded ? 1 : 0;
     parts.forEach(group => group.position.copy(group.userData.rest).addScaledVector(group.userData.offset, explosion));
     accelerator.position.x = 0.18 + explosion * 0.24;
@@ -314,29 +446,30 @@ export function createThrusterScene(container, onSelect = () => {}) {
     if (Math.abs(lastConnections - explosion) > 0.0001) { updateConnections(); lastConnections = explosion; }
     selected = parts.has(state.selected) ? state.selected : 'chamber';
     shaded.forEach(({ id, mat }) => {
-      mat.emissive.setHex(id === selected ? 0x4e8061 : id === hovered ? 0x365041 : 0x000000);
-      mat.emissiveIntensity = id === selected ? 0.3 : 0.2;
+      mat.emissiveIntensity = (id === selected ? SCENE_LOOK.interaction.selectedTint : 0) + (id === hovered ? SCENE_LOOK.interaction.hoverTint : 0);
     });
     flows.visible = state.flow !== false;
     const exhaust = Math.max(10, Math.min(60, Number(state.exhaustKms) || 30));
     const power = Math.max(0.2, Math.min(5, Number(state.powerKw) || 1));
-    const eta = Math.max(0.2, Math.min(0.8, Number(state.efficiency) || 0.6));
-    const massFlow = Number.isFinite(metrics.massFlowMgS) ? metrics.massFlowMgS : 2 * power * 1000 * eta / (exhaust * 1000) ** 2 * 1e6;
+    const massFlow = Number.isFinite(metrics.massFlowMgS) ? metrics.massFlowMgS : calculate(state).massFlowMgS;
     // Rates are perceptually bounded: direction/trends only, not represented atom counts.
     const flowRate = Math.max(0.3, Math.min(3, Math.sqrt(Math.max(0, massFlow) / 1.333)));
     gasDots.forEach((dot, i) => dot.position.copy(gasCurve.getPoint((time * 0.2 * flowRate + i / gasDots.length) % 1)));
     chamberNeutrals.forEach((dot, i) => {
-      const t = (time * 0.28 * flowRate + i / 4) % 1;
+      const t = (time * 0.28 * flowRate + i / chamberNeutrals.length) % 1;
       dot.position.copy(endpoint(chamber, -0.73 + t * 0.91, 0.19 * Math.sin(i * 2.2), 0.21 * Math.cos(i * 2.2)));
     });
     const gridExit = grids.position.x + accelerator.position.x + 0.035;
     const gridEntry = grids.position.x + 0.025;
     const ionStart = chamber.position.x - 0.05;
     const entrySpeed = 0.7;
-    const exitSpeed = 1.2 + exhaust * 0.065;
+    const exitSpeed = SCENE_LOOK.particles.ions.screenSpeed(exhaust);
     const entryTime = (gridEntry - ionStart) / entrySpeed;
     const accelerationTime = 2 * (gridExit - gridEntry) / (entrySpeed + exitSpeed);
-    const travelTime = entryTime + accelerationTime + 1.95 / exitSpeed;
+    const length = beamLength(exhaust);
+    const travelTime = entryTime + accelerationTime + length / exitSpeed;
+    const tailPositions = tailGeometry.attributes.position.array, tailColors = tailGeometry.attributes.color.array;
+    const tailLength = SCENE_LOOK.particles.ions.tail(exitSpeed);
     ions.forEach((dot, i) => {
       const elapsed = (time + (dot.userData.slot / 5 + dot.userData.lane * 0.071) * travelTime) % travelTime;
       const lane = dot.userData.lane;
@@ -349,15 +482,35 @@ export function createThrusterScene(container, onSelect = () => {}) {
       } else x = gridExit + (elapsed - entryTime - accelerationTime) * exitSpeed;
       // Acceleration occurs between the grids; downstream ions coast in this schematic.
       dot.position.set(x, chamber.position.y + (Math.floor(lane / 3) - 1) * 0.18, (lane % 3 - 1) * 0.18);
+      const k = i * 6, visible = dot.visible && x > gridExit;
+      tailPositions.set([x - (visible ? tailLength : 0), dot.position.y, dot.position.z, x, dot.position.y, dot.position.z], k);
+      tailColors.set([0, 0, 0, visible ? tailColor.r : 0, visible ? tailColor.g : 0, visible ? tailColor.b : 0], k);
     });
+    tailGeometry.attributes.position.needsUpdate = true;
+    tailGeometry.attributes.color.needsUpdate = true;
     electrons.forEach((dot, i) => dot.position.copy(neutralizerCurve.getPoint((time * 0.62 + i / electrons.length) % 1)));
     powerDots.forEach((dot, i) => dot.position.copy(powerCurves[i % 3].getPoint((time * (0.25 + power * 0.06) + Math.floor(i / 3) * 0.5) % 1)));
     internalElectrons.forEach((dot, i) => {
       const a = time * 1.6 + i * 1.256;
       dot.position.copy(endpoint(chamber, -0.26 + Math.sin(a * 1.3) * 0.29, Math.cos(a) * 0.28, Math.sin(a) * 0.3));
     });
+    const brightnessLook = SCENE_LOOK.beam.brightness;
+    const brightness = THREE.MathUtils.clamp(brightnessLook.base + brightnessLook.gain * Math.sqrt(massFlow / brightnessLook.referenceMassFlowMgS), brightnessLook.min, brightnessLook.max);
+    beam.position.set(gridExit, chamber.position.y, 0);
+    beamCore.scale.x = beamHalo.scale.x = length;
+    for (const [mat, look] of [[beamCoreMaterial, SCENE_LOOK.beam.core], [beamHaloMaterial, SCENE_LOOK.beam.halo]]) {
+      mat.uniforms.uI.value = look.intensity * brightness;
+      mat.uniforms.uTime.value = time;
+      mat.uniforms.uFlow.value = exitSpeed;
+    }
+    plasma.visible = state.flow !== false;
+    plasmaMaterial.uniforms.uI.value = plasmaLook.intensity(power);
+    lights.plasma.position.copy(chamber.position);
+    lights.plasma.intensity = state.flow === false ? 0 : SCENE_LOOK.lights.plasma.intensity(power);
+    lights.beam.position.set(gridExit + Math.min(length, 2) / 2, chamber.position.y, 0);
+    lights.beam.intensity = state.flow === false ? 0 : SCENE_LOOK.lights.beam.intensity(brightness);
     controls.update();
-    renderer.render(scene, camera);
+    renderScene();
   }
 
   function dispose() {
@@ -369,8 +522,16 @@ export function createThrusterScene(container, onSelect = () => {}) {
     canvas.removeEventListener('pointercancel', leave);
     canvas.removeEventListener('webglcontextlost', lost); canvas.removeEventListener('webglcontextrestored', restored);
     controls.dispose();
+    motionPreference.removeEventListener('change', motionChanged);
     geometries.forEach(geometry => geometry.dispose());
     materials.forEach(mat => mat.dispose());
+    textures.forEach(texture => texture.dispose());
+    environment.dispose();
+    composer.passes.forEach(pass => pass.dispose?.());
+    composer.dispose();
+    bloomComposer.passes.forEach(pass => pass.dispose?.());
+    bloomComposer.dispose();
+    bloomMask.dispose();
     renderer.dispose(); renderer.forceContextLoss();
     canvas.remove(); notice.remove(); scene.clear();
   }

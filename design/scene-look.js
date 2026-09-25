@@ -56,6 +56,7 @@ export const SCENE_LOOK = {
   // Glow: only things that give off light glow (plasma, beam, electrons, grab handles). Metal never glows.
   // The high threshold keeps reflections on metal sharp.
   bloom: { strength: 0.8, radius: 0.55, threshold: 0.9 },
+  compositing: { maskColor: '#000000' },
 
   // Base color, metalness, roughness. 'physical' = MeshPhysicalMaterial, 'standard' = MeshStandardMaterial.
   materials: {
@@ -73,6 +74,7 @@ export const SCENE_LOOK = {
     floor: { color: '#05090B', roughness: 1, metalness: 0, envMapIntensity: 0.12 },
     grid: { size: 40, divisions: 80, colorCenter: '#162326', colorLines: '#0F181B', opacity: 0.3 },
     contactShadow: 'painted soft ellipse under the model (a canvas texture), not a real shadow map',
+    shadow: { textureSize: 256, center: 'rgba(0,0,0,.75)', edge: 'rgba(0,0,0,0)' },
   },
 
   // How parts react to the pointer and to choices. Tint is added to the part's glow in sage.
@@ -84,6 +86,7 @@ export const SCENE_LOOK = {
     fadeRatePerSecond: 8,       // how fast opacity changes settle
     partsViewParticleDim: 0.45, // ions dim to this when the Parts view is on without the Flow view
     partsViewGasDim: 0.5,
+    clickTolerancePixels: 6,
   },
 
   // The beam, its grab handle, and the faint previous beam.
@@ -91,6 +94,10 @@ export const SCENE_LOOK = {
     core: { color: '#6FB5FF', intensity: 1.1, startRadius: 0.56, endRadius: 0.95 },
     halo: { color: '#4A8CFF', intensity: 0.35, startRadius: 0.7, endRadius: 1.3 },
     blending: 'additive',
+    brightness: { referenceMassFlowMgS: 2.6666666667, base: 0.45, gain: 0.55, min: 0.35, max: 1.8 },
+    shader: { edgePower: 1.6, falloffPower: 0.6, entranceSoftness: 0.03,
+      stripeBase: 0.9, stripeStrength: 0.1, stripeFrequency: 36, stripeSpeed: 6,
+      glowBase: 1.3, glowGain: 1.1 },
     // Brightness follows the ion flow, so a faster, thinner beam really looks dimmer.
     lengthForSpeed: { minKms: 10, maxKms: 80, minLength: 1.1, extraLength: 4.2 },
     handleRing: { color: '#A6D4BC', glowMultiplier: 1.6, opacityIdle: 0.5, opacityHover: 1.0 },
@@ -107,6 +114,12 @@ export const SCENE_LOOK = {
 
   // Particles are drawn as soft round dots with additive blending (they add light).
   particles: {
+    spriteTextureSize: 64,
+    spriteCenter: 'rgba(255,255,255,1)',
+    spriteEdge: 'rgba(255,255,255,0)',
+    worldSizePerPixel: 0.025,
+    headGlowMultiplier: 1.7,
+    tailGlowMultiplier: 1.5,
     sizeCapPixels: 9,           // times the pixel ratio
     ions:      { color: '#6FB5FF', headColor: '#CFE6FF', size: 3.4, max: 2600,
                  tail: screenSpeed => 0.05 + screenSpeed * 0.045,  // faster ions, longer tail
@@ -114,6 +127,10 @@ export const SCENE_LOOK = {
     gas:       { color: '#E8B27A', size: 4.2, motion: 'slow drift, no tails' },
     electrons: { color: '#E8F0FF', size: 2.0, count: 80, lifeSeconds: 1.5, motion: 'quick and jittery' },
   },
+
+  // The diffuse discharge glow mixes ion and electron light; it is an illustration, not a plasma solver.
+  plasma: { color: '#6FB5FF', intensity: powerKw => 0.25 + powerKw * 0.1,
+    edgePower: 2.2, opacity: 0.35, glowMultiplier: 2.2 },
 
   // The Forces view.
   forces: {
@@ -143,6 +160,12 @@ export const SCENE_LOOK = {
 
   camera: {
     fov: 30,
+    damping: 0.09,
+    minZoom: 0.6,
+    maxZoom: 3.8,
+    minPolarAngle: 0.25,
+    maxPolarAngle: Math.PI * 0.84,
+    fitPadding: 1.12,
     moveSecondsMin: 1.2,
     moveSecondsMax: 2.6,
     reducedMotion: 'cut with a 0.2 s fade instead of flying',
@@ -172,9 +195,13 @@ export function applyRendererLook(THREE, renderer, scene) {
 // RoomEnvironment comes from 'three/addons/environments/RoomEnvironment.js'.
 export function applyEnvironment(THREE, renderer, scene, RoomEnvironment) {
   const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(new RoomEnvironment(), SCENE_LOOK.environment.blurSigma).texture;
+  const room = new RoomEnvironment();
+  const environment = pmrem.fromScene(room, SCENE_LOOK.environment.blurSigma);
+  scene.environment = environment.texture;
   scene.environmentIntensity = SCENE_LOOK.environment.intensity;
+  room.dispose();
   pmrem.dispose();
+  return environment; // Dispose this render target when the owning scene is removed.
 }
 
 export function addLights(THREE, scene, { powerKw = 2 } = {}) {
