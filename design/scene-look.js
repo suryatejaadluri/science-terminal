@@ -100,13 +100,15 @@ export const SCENE_LOOK = {
       glowBase: 1.3, glowGain: 1.1 },
     // Brightness follows the ion flow, so a faster, thinner beam really looks dimmer.
     lengthForSpeed: { minKms: 10, maxKms: 80, minLength: 1.1, extraLength: 4.2 },
-    handleRing: { color: '#A6D4BC', glowMultiplier: 1.6, opacityIdle: 0.5, opacityHover: 1.0 },
+    handleRing: { color: '#A6D4BC', glowMultiplier: 1.6, opacityIdle: 0.5, opacityHover: 1.0,
+      radius: 0.97, tube: 0.014, grabRadiusPixels: 24, grabRadiusTouchPixels: 30, minimumAxisPixels: 2 },
   },
   previousBeam: {
     color: '#8CC4FF',
     intensity: 0.55,            // about half the live beam
     style: 'dashed outline, same shape as the beam, at the old length',
     ringOpacity: 0.3,
+    dashSize: 0.12, gapSize: 0.08, sideCount: 8,
     holdSeconds: 12,            // stays this long after a change ends
     fadeSeconds: 1.5,
     tag: 'before · 30 km/s · 80 mN',
@@ -166,6 +168,7 @@ export const SCENE_LOOK = {
     minPolarAngle: 0.25,
     maxPolarAngle: Math.PI * 0.84,
     fitPadding: 1.12,
+    frameInsets: { left: 16, right: 84 }, // Keep the beam handle clear of the floating lens rail.
     moveSecondsMin: 1.2,
     moveSecondsMax: 2.6,
     reducedMotion: 'cut with a 0.2 s fade instead of flying',

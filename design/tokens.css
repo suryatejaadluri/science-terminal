@@ -215,7 +215,7 @@
   --dock-clearance: 112px;
   --drawer-width: 368px;
   --composer-width: 500px;
-  --numbers-width: 456px;
+  --numbers-width: 560px;
   --lens-rail-width: 68px;
   --lens-card-top: 124px;
   --phone-dock-clearance: 204px;
@@ -227,3 +227,5 @@
   --z-card: 3;
   --z-drawer: 4;
 }
+
+:root { --comparison-tag-width: 320px; }

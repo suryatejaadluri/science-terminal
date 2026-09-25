@@ -157,3 +157,28 @@ test('model functions preserve inputs and normalization is idempotent', () => {
   assert.deepEqual(input, original);
   assert.deepEqual(normalizeState(normalized), normalized);
 });
+
+test('ideal singly charged xenon voltage and current match an independent reference case', () => {
+  const m = calculate(withState({ powerKw: 2, exhaustKms: 30, efficiency: .6 }));
+  // Rounded physical reference: 131.293-u Xe+ at 30 km/s has about 612.34 eV
+  // per ion. The voltage is ideal acceleration potential, not a hardware spec.
+  assert.ok(Math.abs(m.gridVoltageV - 612.34) < .1, `unexpected Xe+ voltage ${m.gridVoltageV}`);
+  assert.ok(Math.abs(m.beamCurrentA - 1.9597) < .001, `unexpected Xe+ current ${m.beamCurrentA}`);
+  const doubledSpeed = calculate(withState({ powerKw: 2, exhaustKms: 60, efficiency: .6 }));
+  close(doubledSpeed.gridVoltageV / m.gridVoltageV, 4, 'voltage speed-squared ratio');
+  close(doubledSpeed.beamCurrentA / m.beamCurrentA, .25, 'current at fixed kinetic power');
+});
+
+test('electrical beam power agrees with kinetic beam power across the supported domain', () => {
+  for (const powerKw of [.2, 1, 5]) for (const exhaustKms of [10, 30, 60]) for (const efficiency of [.2, .8]) {
+    const m = calculate(withState({ powerKw, exhaustKms, efficiency }));
+    assert.ok(Number.isFinite(m.gridVoltageV) && m.gridVoltageV > 0);
+    assert.ok(Number.isFinite(m.beamCurrentA) && m.beamCurrentA > 0);
+    close(m.gridVoltageV * m.beamCurrentA, m.usefulPowerW, 'voltage times beam current');
+    const halfPower = calculate(withState({ powerKw: powerKw / 2, exhaustKms, efficiency }));
+    if (powerKw / 2 >= .2) {
+      close(m.gridVoltageV, halfPower.gridVoltageV, 'voltage independent of total power');
+      close(m.beamCurrentA / halfPower.beamCurrentA, 2, 'current proportional to power');
+    }
+  }
+});

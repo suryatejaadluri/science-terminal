@@ -23,12 +23,12 @@ export function createThrusterScene(container, onSelect = () => {}) {
   } catch {
     notice.textContent = 'The 3D assembly needs WebGL. Component descriptions and the lesson controls remain available.';
     container.append(notice);
-    return { update() {}, resetCamera() {}, resize() {}, dispose() { notice.remove(); } };
+    return { update() {}, resetCamera() {}, resize() {}, getAnchors() { return { parts: {}, beamStart: { x: 0, y: 0, visible: false }, beamTip: { x: 0, y: 0, visible: false } }; }, dispose() { notice.remove(); } };
   }
 
   const canvas = renderer.domElement;
   canvas.style.cssText = 'display:block;width:100%;height:100%;touch-action:none;outline:none';
-  canvas.setAttribute('aria-label', 'Gridded ion thruster assembly. Drag to orbit, pinch or scroll to zoom, and click a component to inspect it. Equivalent component controls are provided beside the view.');
+  canvas.setAttribute('aria-label', 'Gridded ion thruster assembly. Drag to orbit, pinch or scroll to zoom, click a component to inspect it, and drag the beam tip to change exhaust speed. Equivalent controls are available in Parts and Adjust.');
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   container.append(canvas);
   const scene = new THREE.Scene();
@@ -104,6 +104,9 @@ export function createThrusterScene(container, onSelect = () => {}) {
   let selected = 'chamber';
   let hovered = null;
   let lastConnections = -1;
+  let currentExhaustKms = 30;
+  let beamHovered = false;
+  let anchors = { parts: {} };
   const v3 = (x, y, z) => new THREE.Vector3(x, y, z);
 
   function material(name, extra = {}) {
@@ -355,6 +358,36 @@ export function createThrusterScene(container, onSelect = () => {}) {
   const plasma = mesh(chamber, new THREE.SphereGeometry(0.57, 32, 24), plasmaMaterial);
   plasma.scale.x = 1.2; plasma.userData.emitsLight = true;
 
+  // A sage ring is an interface handle, distinct from ion-blue physics.
+  const handleLook = SCENE_LOOK.beam.handleRing;
+  const handleMaterial = basic(new THREE.Color(handleLook.color).multiplyScalar(handleLook.glowMultiplier), {
+    transparent: true, opacity: handleLook.opacityIdle, blending: THREE.AdditiveBlending, depthWrite: false,
+  });
+  const beamHandle = ring(assembly, handleLook.radius, handleLook.tube, handleMaterial);
+  beamHandle.userData.emitsLight = true;
+  // Dashed lines preserve the old envelope without covering the live beam.
+  const previousBeam = new THREE.Group(); assembly.add(previousBeam); previousBeam.visible = false;
+  const previousLook = SCENE_LOOK.previousBeam;
+  const previousMaterial = new THREE.LineDashedMaterial({ color: previousLook.color, transparent: true,
+    opacity: previousLook.intensity, dashSize: previousLook.dashSize, gapSize: previousLook.gapSize,
+    depthWrite: false, toneMapped: false });
+  materials.add(previousMaterial);
+  function previousLine(points, closed = false) {
+    const geo = new THREE.BufferGeometry().setFromPoints(points); geometries.add(geo);
+    const line = closed ? new THREE.LineLoop(geo, previousMaterial) : new THREE.Line(geo, previousMaterial);
+    line.computeLineDistances(); line.userData.emitsLight = true; previousBeam.add(line); return line;
+  }
+  for (let i = 0; i < previousLook.sideCount; i++) {
+    const a = i / previousLook.sideCount * Math.PI * 2;
+    previousLine([v3(0, Math.sin(a) * SCENE_LOOK.beam.core.startRadius, Math.cos(a) * SCENE_LOOK.beam.core.startRadius),
+      v3(1, Math.sin(a) * SCENE_LOOK.beam.core.endRadius, Math.cos(a) * SCENE_LOOK.beam.core.endRadius)]);
+  }
+  for (const [x, radius] of [[0, SCENE_LOOK.beam.core.startRadius], [1, SCENE_LOOK.beam.core.endRadius]]) {
+    previousLine(Array.from({ length: 65 }, (_, i) => {
+      const a = i / 64 * Math.PI * 2; return v3(x, Math.sin(a) * radius, Math.cos(a) * radius);
+    }), true);
+  }
+
   // The single Forces lens shows the spacecraft's reaction opposite the outgoing ion beam.
   const forces = new THREE.Group(); assembly.add(forces);
   const thrustLook = SCENE_LOOK.forces.thrustArrow;
@@ -374,23 +407,31 @@ export function createThrusterScene(container, onSelect = () => {}) {
   function fitCamera(reset = false) {
     const width = Math.max(1, container.clientWidth || 650);
     const height = Math.max(1, container.clientHeight || 430);
-    const center = exploded ? v3(1.5, -0.04, 0) : v3(1.35, -0.06, 0);
+    const expansion = Number(exploded);
+    const furthestGridExit = grids.userData.rest.x + grids.userData.offset.x * expansion + 0.18 + 0.24 * expansion + 0.035;
+    const maxBeamX = furthestGridExit + beamLength(RANGES.exhaustKms[1]) + handleLook.tube;
+    const envelopeRadius = Math.max(SCENE_LOOK.beam.halo.endRadius, handleLook.radius);
+    const min = exploded ? v3(-4.15, -2.12, -envelopeRadius) : v3(-3.3, -1.53, -envelopeRadius);
+    const max = exploded ? v3(maxBeamX, 1.9, envelopeRadius) : v3(maxBeamX, 1.48, envelopeRadius);
+    const center = v3((min.x + max.x) / 2, (min.y + max.y) / 2, 0);
     const direction = reset ? v3(3.1, 2.8, 8.5).normalize() : camera.position.clone().sub(controls.target).normalize();
     controls.target.copy(center);
     camera.position.copy(center).addScaledVector(direction, 16);
     camera.lookAt(center); camera.updateMatrixWorld();
-    const min = exploded ? v3(-4.15, -2.12, -0.9) : v3(-3.3, -1.53, -0.85);
-    const max = exploded ? v3(7.75, 1.9, 1.3) : v3(6.55, 1.48, 1.3);
     let x = 0, y = 0;
     for (const xx of [min.x, max.x]) for (const yy of [min.y, max.y]) for (const zz of [min.z, max.z]) {
       const projected = v3(xx, yy, zz).applyMatrix4(camera.matrixWorldInverse);
       x = Math.max(x, Math.abs(projected.x)); y = Math.max(y, Math.abs(projected.y));
     }
     const aspect = width / height;
-    const halfY = Math.max(y, x / aspect) * SCENE_LOOK.camera.fitPadding;
+    const insets = SCENE_LOOK.camera.frameInsets;
+    const usableWidth = Math.max(1, width - insets.left - insets.right);
+    const halfY = Math.max(y, x / (usableWidth / height)) * SCENE_LOOK.camera.fitPadding;
     camera.left = -halfY * aspect; camera.right = halfY * aspect;
     camera.top = halfY; camera.bottom = -halfY;
     if (reset) camera.zoom = 1;
+    // A view offset reserves CSS-pixel space for controls even when OrbitControls changes zoom.
+    camera.setViewOffset(width, height, (insets.right - insets.left) / 2, 0, width, height);
     camera.updateProjectionMatrix();
     renderer.setSize(width, height, false);
     composer.setSize(width, height);
@@ -415,22 +456,103 @@ export function createThrusterScene(container, onSelect = () => {}) {
     }
     return null;
   }
-  const down = event => { if (event.button === 0) pointerDown = { x: event.clientX, y: event.clientY, id: event.pointerId }; };
+  function project(point) {
+    const p = point.clone().project(camera);
+    const rect = canvas.getBoundingClientRect(), containerRect = container.getBoundingClientRect();
+    return { x: (p.x + 1) * rect.width / 2 + rect.left - containerRect.left,
+      y: (1 - p.y) * rect.height / 2 + rect.top - containerRect.top,
+      visible: p.z >= -1 && p.z <= 1 && Math.abs(p.x) <= 1 && Math.abs(p.y) <= 1 };
+  }
+  function refreshAnchors() {
+    scene.updateMatrixWorld(true); camera.updateMatrixWorld();
+    const localAnchors = { tank: [0, 0.25, 0.25], ppu: [0, 0.35, 0.2], chamber: [0, 0.55, 0.3], grids: [0.1, 0.6, 0.15], neutralizer: [0.3, 0.08, 0.1] };
+    anchors = { parts: Object.fromEntries([...parts].map(([id, group]) => [id, project(group.localToWorld(v3(...localAnchors[id])))])),
+      beamStart: project(beam.getWorldPosition(v3())), beamTip: project(beamHandle.getWorldPosition(v3())) };
+    if (previousBeam.visible) anchors.previousBeamTip = project(previousBeam.localToWorld(v3(1, 0, 0)));
+  }
+  function getAnchors() { return anchors; }
+  function isBeamHit(event) {
+    if (!anchors.beamTip?.visible) return false;
+    const rect = container.getBoundingClientRect();
+    const center = anchors.beamTip;
+    const ringCenter = beamHandle.getWorldPosition(v3());
+    const ringY = project(ringCenter.clone().add(v3(0, handleLook.radius, 0)));
+    const ringZ = project(ringCenter.clone().add(v3(0, 0, handleLook.radius)));
+    const minRadius = event.pointerType === 'touch' ? handleLook.grabRadiusTouchPixels : handleLook.grabRadiusPixels;
+    const radius = Math.max(minRadius, Math.hypot(ringY.x - center.x, ringY.y - center.y), Math.hypot(ringZ.x - center.x, ringZ.y - center.y));
+    return Math.hypot(event.clientX - rect.left - center.x, event.clientY - rect.top - center.y) <= radius;
+  }
+  let dragging = null;
+  function dispatchDrag(phase, exhaustKms = currentExhaustKms) {
+    container.dispatchEvent(new CustomEvent('beam-drag', { detail: { phase, exhaustKms } }));
+  }
+  function stopDrag(phase, event) {
+    if (!dragging || (event && event.pointerId !== dragging.id)) return false;
+    const id = dragging.id, previousControls = dragging.controlsEnabled, previousDamping = dragging.damping;
+    dragging = null; pointerDown = null;
+    controls.enabled = previousControls; controls.enableDamping = previousDamping && !reducedMotion;
+    if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
+    canvas.style.cursor = beamHovered ? 'ew-resize' : 'grab';
+    dispatchDrag(phase);
+    return true;
+  }
+  const down = event => {
+    if (disposed || contextLost || event.button !== 0) return;
+    if (dragging) { event.preventDefault(); event.stopImmediatePropagation(); return; }
+    if (!isBeamHit(event)) { pointerDown = { x: event.clientX, y: event.clientY, id: event.pointerId }; return; }
+    event.preventDefault(); event.stopImmediatePropagation();
+    // Finish any residual orbit damping before fixing the gesture's screen axis.
+    const damping = controls.enableDamping, controlsEnabled = controls.enabled;
+    controls.enableDamping = false; controls.update(); controls.enabled = false;
+    refreshAnchors();
+    const start = beam.getWorldPosition(v3()), screenStart = project(start), screenUnit = project(start.clone().add(v3(1, 0, 0)));
+    let axisX = screenUnit.x - screenStart.x, axisY = screenUnit.y - screenStart.y;
+    if (Math.hypot(axisX, axisY) < handleLook.minimumAxisPixels) {
+      // Looking exactly into the beam collapses its projection; horizontal motion remains useful.
+      axisX = canvas.clientWidth * camera.zoom / (camera.right - camera.left); axisY = 0;
+    }
+    dragging = { id: event.pointerId, x: event.clientX, y: event.clientY, exhaustKms: currentExhaustKms,
+      axisX, axisY, damping, controlsEnabled };
+    pointerDown = null; beamHovered = true;
+    canvas.setPointerCapture(event.pointerId); canvas.style.cursor = 'ew-resize';
+    dispatchDrag('start');
+  };
   const up = event => {
+    if (dragging) {
+      event.preventDefault(); event.stopImmediatePropagation(); stopDrag('end', event); return;
+    }
     if (pointerDown?.id === event.pointerId && Math.hypot(event.clientX - pointerDown.x, event.clientY - pointerDown.y) < SCENE_LOOK.interaction.clickTolerancePixels) {
       const id = hit(event); if (id) onSelect(id);
     }
     pointerDown = null;
   };
-  const move = event => { hovered = hit(event); canvas.style.cursor = hovered ? 'pointer' : 'grab'; };
-  const leave = () => { hovered = null; pointerDown = null; canvas.style.cursor = 'grab'; };
-  canvas.addEventListener('pointerdown', down);
-  canvas.addEventListener('pointerup', up);
-  canvas.addEventListener('pointermove', move);
+  const move = event => {
+    if (dragging) {
+      event.preventDefault(); event.stopImmediatePropagation();
+      if (event.pointerId !== dragging.id) return;
+      const dx = event.clientX - dragging.x, dy = event.clientY - dragging.y;
+      const lengthDelta = (dx * dragging.axisX + dy * dragging.axisY) / (dragging.axisX ** 2 + dragging.axisY ** 2);
+      const speedDelta = lengthDelta / SCENE_LOOK.beam.lengthForSpeed.extraLength * (RANGES.exhaustKms[1] - RANGES.exhaustKms[0]);
+      currentExhaustKms = THREE.MathUtils.clamp(dragging.exhaustKms + speedDelta, ...RANGES.exhaustKms);
+      dispatchDrag('change'); return;
+    }
+    beamHovered = isBeamHit(event); hovered = beamHovered ? null : hit(event);
+    canvas.style.cursor = beamHovered ? 'ew-resize' : hovered ? 'pointer' : 'grab';
+  };
+  const leave = () => { if (!dragging) { hovered = null; pointerDown = null; beamHovered = false; canvas.style.cursor = 'grab'; } };
+  const cancel = event => { if (stopDrag('cancel', event)) { event.preventDefault(); event.stopImmediatePropagation(); } else leave(); };
+  const captureLost = event => { stopDrag('cancel', event); };
+  const blur = () => { stopDrag('cancel'); leave(); };
+  // Capture phase wins over OrbitControls regardless of its listener registration order.
+  canvas.addEventListener('pointerdown', down, true);
+  canvas.addEventListener('pointerup', up, true);
+  canvas.addEventListener('pointermove', move, true);
   canvas.addEventListener('pointerleave', leave);
-  canvas.addEventListener('pointercancel', leave);
+  canvas.addEventListener('pointercancel', cancel, true);
+  canvas.addEventListener('lostpointercapture', captureLost);
+  window.addEventListener('blur', blur);
   const lost = event => {
-    event.preventDefault(); contextLost = true;
+    event.preventDefault(); stopDrag('cancel'); contextLost = true;
     notice.textContent = 'The 3D graphics context was interrupted. The lesson controls remain available; the view will resume if graphics recover.';
     container.append(notice);
   };
@@ -474,6 +596,7 @@ export function createThrusterScene(container, onSelect = () => {}) {
       thrustHead.position.x = -arrowLength + 0.125;
     }
     const exhaust = Math.max(10, Math.min(60, Number(state.exhaustKms) || 30));
+    currentExhaustKms = exhaust;
     const power = Math.max(0.2, Math.min(5, Number(state.powerKw) || 1));
     const massFlow = Number.isFinite(metrics.massFlowMgS) ? metrics.massFlowMgS : calculate(state).massFlowMgS;
     // Rates are perceptually bounded: direction/trends only, not represented atom counts.
@@ -522,6 +645,17 @@ export function createThrusterScene(container, onSelect = () => {}) {
     const brightness = THREE.MathUtils.clamp(brightnessLook.base + brightnessLook.gain * Math.sqrt(massFlow / brightnessLook.referenceMassFlowMgS), brightnessLook.min, brightnessLook.max);
     beam.position.set(gridExit, chamber.position.y, 0);
     beamCore.scale.x = beamHalo.scale.x = length;
+    beamHandle.position.set(gridExit + length, chamber.position.y, 0);
+    handleMaterial.opacity = beamHovered || dragging ? handleLook.opacityHover : handleLook.opacityIdle;
+    const previous = state.previousBeam;
+    previousBeam.visible = Boolean(previous && Number.isFinite(previous.opacity) && previous.opacity > 0 && previous.state);
+    if (previousBeam.visible) {
+      const oldExhaust = THREE.MathUtils.clamp(Number(previous.state.exhaustKms) || exhaust, ...RANGES.exhaustKms);
+      previousBeam.position.copy(beam.position); previousBeam.scale.x = beamLength(oldExhaust);
+      const oldMassFlow = Number.isFinite(previous.metrics?.massFlowMgS) ? previous.metrics.massFlowMgS : calculate(previous.state).massFlowMgS;
+      const oldBrightness = THREE.MathUtils.clamp(brightnessLook.base + brightnessLook.gain * Math.sqrt(oldMassFlow / brightnessLook.referenceMassFlowMgS), brightnessLook.min, brightnessLook.max);
+      previousMaterial.opacity = previousLook.intensity * Math.min(1, oldBrightness) * THREE.MathUtils.clamp(previous.opacity, 0, 1);
+    }
     for (const [mat, look] of [[beamCoreMaterial, SCENE_LOOK.beam.core], [beamHaloMaterial, SCENE_LOOK.beam.halo]]) {
       mat.uniforms.uI.value = look.intensity * brightness * particleDim;
       mat.uniforms.uTime.value = time;
@@ -534,16 +668,20 @@ export function createThrusterScene(container, onSelect = () => {}) {
     lights.beam.position.set(gridExit + Math.min(length, 2) / 2, chamber.position.y, 0);
     lights.beam.intensity = state.flow === false ? 0 : SCENE_LOOK.lights.beam.intensity(brightness);
     controls.update();
+    refreshAnchors();
     renderScene();
   }
 
   function dispose() {
     if (disposed) return;
+    stopDrag('cancel');
     disposed = true;
     observer?.disconnect(); window.removeEventListener('resize', resize);
-    canvas.removeEventListener('pointerdown', down); canvas.removeEventListener('pointerup', up);
-    canvas.removeEventListener('pointermove', move); canvas.removeEventListener('pointerleave', leave);
-    canvas.removeEventListener('pointercancel', leave);
+    canvas.removeEventListener('pointerdown', down, true); canvas.removeEventListener('pointerup', up, true);
+    canvas.removeEventListener('pointermove', move, true); canvas.removeEventListener('pointerleave', leave);
+    canvas.removeEventListener('pointercancel', cancel, true);
+    canvas.removeEventListener('lostpointercapture', captureLost);
+    window.removeEventListener('blur', blur);
     canvas.removeEventListener('webglcontextlost', lost); canvas.removeEventListener('webglcontextrestored', restored);
     controls.dispose();
     motionPreference.removeEventListener('change', motionChanged);
@@ -561,5 +699,5 @@ export function createThrusterScene(container, onSelect = () => {}) {
   }
   resetCamera();
   update({ selected: 'chamber', playing: false }, {}, 0);
-  return { update, resetCamera, resize, dispose };
+  return { update, resetCamera, resize, dispose, getAnchors };
 }

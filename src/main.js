@@ -2,16 +2,19 @@ import '../design/tokens.css';
 import './style.css';
 import {DEFAULT_STATE,normalizeState,calculate,PART_IDS} from './model.js';
 import {createThrusterScene} from './scene.js';
+import {createComparison} from './comparison.js';
+import {SCENE_LOOK} from '../design/scene-look.js';
+import {tokenNumber} from './ui-tokens.js';
 
 const $=id=>document.getElementById(id);
 const icon=(name)=>({cube:'<path d="m12 2 9 5v10l-9 5-9-5V7l9-5Zm0 10 9-5M12 12 3 7m9 5v10"/>',send:'<path d="m5 12 7-7 7 7m-7-7v15"/>',play:'<path d="m8 5 11 7-11 7V5Z"/>',expand:'<path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/>',reset:'<path d="M3 10a9 9 0 1 1 2 9M3 4v6h6"/>',close:'<path d="m6 6 12 12M6 18 18 6"/>'}[name]||'');
 const svg=name=>`<svg viewBox="0 0 24 24" aria-hidden="true">${icon(name)}</svg>`;
 const parts={
-  tank:{label:'Propellant tank',short:'Tank',index:'01',description:'Stores xenon as reaction mass. A feed system meters gas into the chamber. The tank supplies matter; the power supply provides the energy.',prompt:'Why is xenon used as propellant, and what alternatives exist?'},
-  ppu:{label:'Power processor',short:'Power',index:'02',description:'Converts the electrical supply into the voltages and currents the thruster needs. Real conversion losses reduce useful beam power.',prompt:'What does a power processing unit do, and where is energy lost?'},
-  chamber:{label:'Discharge chamber',short:'Chamber',index:'03',description:'Energetic electrons collide with propellant atoms, creating positive ions. This is where gas becomes a plasma that electric fields can accelerate.',prompt:'How do electrons turn xenon gas into a plasma?'},
-  grids:{label:'Accelerator grids',short:'Grids',index:'04',description:'A voltage difference creates an electric field that accelerates positive ions through aligned openings. Geometry, erosion and beam divergence matter in a real design.',prompt:'How do the grids accelerate ions without stopping them?'},
-  neutralizer:{label:'Neutralizer',short:'Neutralizer',index:'05',description:'Adds electrons to the outgoing beam to balance the charge leaving the spacecraft. The ion beam provides most of the useful momentum.',prompt:'Why does an ion engine need a neutralizer?'}
+  tank:{job:"Stores xenon that the feed system meters into the chamber.",label:'Propellant tank',short:'Tank',index:'01',description:'Stores xenon as reaction mass. A feed system meters gas into the chamber. The tank supplies matter; the power supply provides the energy.',prompt:'Why is xenon used as propellant, and what alternatives exist?'},
+  ppu:{job:"Turns input electricity into the voltages and currents the engine needs.",label:'Power processor',short:'Power',index:'02',description:'Converts the electrical supply into the voltages and currents the thruster needs. Real conversion losses reduce useful beam power.',prompt:'What does a power processing unit do, and where is energy lost?'},
+  chamber:{job:"Uses energetic electrons to turn xenon atoms into positive ions.",label:'Discharge chamber',short:'Chamber',index:'03',description:'Energetic electrons collide with propellant atoms, creating positive ions. This is where gas becomes a plasma that electric fields can accelerate.',prompt:'How do electrons turn xenon gas into a plasma?'},
+  grids:{job:"Accelerates positive ions through aligned openings.",label:'Accelerator grids',short:'Grids',index:'04',description:'A voltage difference creates an electric field that accelerates positive ions through aligned openings. Geometry, erosion and beam divergence matter in a real design.',prompt:'How do the grids accelerate ions without stopping them?'},
+  neutralizer:{job:"Adds electrons to balance the outgoing ion beam\u2019s charge.",label:'Neutralizer',short:'Neutralizer',index:'05',description:'Adds electrons to the outgoing beam to balance the charge leaving the spacecraft. The ion beam provides most of the useful momentum.',prompt:'Why does an ion engine need a neutralizer?'}
 };
 let state={...DEFAULT_STATE},history=[],clips=[],jobs=[],activeClip=null,chatBusy=false,renderBusy=false,scene,questionController;
 let saveWarning=false;
@@ -27,11 +30,14 @@ document.getElementById('app').innerHTML=`
  <nav class="lens-rail glass chrome" aria-label="Model views">${[['parts','Parts','◇'],['flow','Flow','≋'],['forces','Forces','⇒'],['equation','Equation','Σ'],['economics','Economics','$']].map(([id,label,glyph])=>`<button data-lens="${id}" aria-pressed="${id==='flow'}" title="${label} view"><span aria-hidden="true">${glyph}</span><span>${label}</span></button>`).join('')}</nav>
  <section id="lens-card" class="lens-card glass chrome" aria-label="Current view details" hidden>
   <div class="panel-head"><span id="lens-title" class="eyebrow">Parts</span><button id="close-lens" class="icon-button" aria-label="Close view details">${svg('close')}</button></div>
-  <div id="parts-content"><div class="parts-strip" aria-label="Select a component">${Object.entries(parts).map(([id,p])=>`<button data-part="${id}" aria-pressed="false"><span>${p.index}</span>${p.short}</button>`).join('')}</div><div class="part-detail"><span id="part-index" class="tiny">03 / 05</span><h3 id="part-name">Discharge chamber</h3><p id="part-description"></p><button id="ask-part" class="link-button">Why? ↗</button></div></div>
+  <div id="parts-content"><div class="parts-strip" aria-label="Select a component">${Object.entries(parts).map(([id,p])=>`<button data-part="${id}" aria-pressed="false"><span>${p.index}</span>${p.short}</button>`).join('')}</div><p class="lens-content">Tap a component on the model, or choose its name here, to attach a card.</p></div>
   <div id="equation-content" class="lens-content" hidden><p class="formula">F = 2ηP / v</p><p>Thrust equals twice the useful beam power divided by exhaust speed.</p><dl><dt>Propellant flow</dt><dd id="massflow"></dd><dt>Useful beam power</dt><dd id="beam"></dd></dl><p id="loss" class="muted"></p><p id="causal-text"></p></div>
   <div id="forces-content" class="lens-content" hidden><h3>Momentum goes both ways.</h3><p>Ions leave to the right. Their momentum produces thrust in the opposite direction.</p><p>The sage arrow shows the calculated thrust. Its on-screen length is illustrative.</p></div>
   <div id="economics-content" class="lens-content" hidden><h3>A useful question, not a cost estimate.</h3><p>Lower propellant use can trade against electrical power, firing time and hardware life. This model calculates thrust and flow; it does not establish mission value or product cost.</p><button id="next-question" class="link-button">Ask what would determine value ↗</button></div>
  </section>
+ <svg id="anchor-lines" class="anchor-lines" aria-hidden="true" hidden><line id="part-leader"/><circle id="part-anchor"/></svg>
+ <article id="part-card" class="part-card glass" aria-label="Selected component" hidden><div class="panel-head"><span id="part-index" class="tiny">PART</span><button id="close-part" class="icon-button" aria-label="Close part card">${svg('close')}</button></div><div class="part-detail"><h3 id="part-name">Discharge chamber</h3><p id="part-description"></p><div class="part-metric"><span id="part-metric-label"></span><output id="part-metric-value"></output></div><button id="ask-part" class="link-button">Why? ↗</button></div></article>
+ <div id="beam-hint" class="beam-hint chrome" hidden><span id="beam-tip-value"></span><span>Drag the ring to change speed</span></div><div id="previous-tag" class="previous-tag" hidden></div>
  <div class="scene-legend chrome"><span><i class="gas"></i>Neutral gas</span><span><i class="ion"></i>Ions</span><span><i class="electron"></i>Electrons</span><span><i class="electric"></i>Power</span></div>
  <p id="subtitle" class="subtitle" hidden></p>
  <div class="bottom-dock">
@@ -42,15 +48,15 @@ document.getElementById('app').innerHTML=`
  <section id="adjust-panel" class="adjust-panel glass" aria-label="Adjust physical parameters" hidden><div class="panel-head"><span class="eyebrow">Change one thing</span><button id="close-adjust" class="icon-button" aria-label="Close parameter controls">${svg('close')}</button></div><div class="sliders"><label>Electrical power <span>kW</span><input id="powerKw" type="range" min=".2" max="5" step=".1" aria-label="Electrical power in kilowatts"></label><label>Exhaust speed <span>km/s</span><input id="exhaustKms" type="range" min="10" max="60" step="1" aria-label="Exhaust speed in kilometres per second"></label><label>Beam efficiency <span>fraction</span><input id="efficiency" type="range" min=".2" max=".8" step=".01" aria-label="Beam efficiency"></label></div><button id="reset-model" class="link-button">Reset values ↺</button></section>
  <aside id="conversation-panel" class="drawer conversation" aria-label="Conversation history" hidden><div class="panel-head"><h2>Conversation</h2><button data-close-panel="conversation-panel" class="icon-button" aria-label="Close conversation">${svg('close')}</button></div><div id="messages" class="messages" role="log" aria-label="Science conversation"><div class="field-note"><span class="tiny">STARTING POINT</span><p>Electricity gives the propellant energy. Expelling that propellant transfers momentum to the engine.</p><p>Explore the model, or ask why faster exhaust can produce less thrust.</p></div></div><div id="followups" class="followups"></div><div class="voice-note">This is a separate Codex conversation. Native voice stays in the Codex app.<button id="copy-context">Copy scene context</button></div></aside>
  <aside id="media-panel" class="drawer media-column" aria-label="Explanations and generated videos" hidden><div class="panel-head"><h2>Explanations</h2><button data-close-panel="media-panel" class="icon-button" aria-label="Close explanations">${svg('close')}</button></div><div id="clip-list" class="clip-list"></div><div class="render-card"><h3>Make this comparison into a video.</h3><p>Compare two exhaust speeds at your current power and efficiency, with Kokoro narration.</p><button id="generate-video" class="primary">${svg('play')}Generate comparison</button><span id="render-hint">A new clip will appear here when ready.</span><div id="render-jobs" aria-live="polite"></div></div></aside>
- <aside id="notes-panel" class="drawer notes-panel" aria-label="Model assumptions and sources" hidden><div class="panel-head"><h2>Model & sources</h2><button data-close-panel="notes-panel" class="icon-button" aria-label="Close model notes">${svg('close')}</button></div><div class="lens-content"><p>Ideal steady beam: thrust = 2 × efficiency × electrical power ÷ exhaust speed. Mass flow = 2 × efficiency × electrical power ÷ exhaust speed².</p><p>Efficiency is an assumed lumped conversion factor; it is not predicted from the geometry. Power outside the directed beam is not automatically all local waste heat.</p><p>Particles, dimensions and arrow lengths are schematic. This is not a plasma solver or a prediction of mass, cost, lifetime or mission feasibility.</p><a href="https://www.nasa.gov/wp-content/uploads/2015/08/ionpropfact_sheet_ps-01628.pdf" target="_blank" rel="noreferrer">NASA · How ion propulsion works ↗</a><a href="https://science.nasa.gov/mission/dawn/technology/ion-propulsion/" target="_blank" rel="noreferrer">NASA · Dawn's ion propulsion ↗</a></div></aside>
+ <aside id="notes-panel" class="drawer notes-panel" aria-label="Model assumptions and sources" hidden><div class="panel-head"><h2>Model & sources</h2><button data-close-panel="notes-panel" class="icon-button" aria-label="Close model notes">${svg('close')}</button></div><div class="lens-content"><p>Ideal steady beam: thrust = 2 × efficiency × electrical power ÷ exhaust speed. Mass flow = 2 × efficiency × electrical power ÷ exhaust speed².</p><p>Efficiency is an assumed lumped conversion factor; it is not predicted from the geometry. Power outside the directed beam is not automatically all local waste heat.</p><p>Grid potential and beam current assume singly charged xenon (131.293 u). They describe an ideal beam, not measured operating values.</p><p>Particles, dimensions and arrow lengths are schematic. This is not a plasma solver or a prediction of mass, cost, lifetime or mission feasibility.</p><a href="https://www.nasa.gov/wp-content/uploads/2015/08/ionpropfact_sheet_ps-01628.pdf" target="_blank" rel="noreferrer">NASA · How ion propulsion works ↗</a><a href="https://science.nasa.gov/mission/dawn/technology/ion-propulsion/" target="_blank" rel="noreferrer">NASA · Dawn's ion propulsion ↗</a></div></aside>
  <p class="scene-instruction chrome">Drag to orbit · scroll to zoom · tap a part</p>
 </main>
 <dialog id="video-dialog"><div class="dialog-header"><div><span class="tiny">EXPLANATION</span><h2 id="video-title"></h2></div><button id="close-video" class="icon-button" aria-label="Close video">${svg('close')}</button></div><video id="video-player" controls playsinline preload="metadata"></video><div class="dialog-footer"><span>Kokoro narration · idealized comparison</span><button id="ask-video" class="link-button">Ask about this moment ↗</button></div></dialog>
 <div id="toast" role="status" class="toast" hidden></div>
 `;
 
-const tokenNumber=name=>parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name));
-let lens='flow', idleTimer, lastPanelTrigger=null;
+const comparison=createComparison({holdMs:tokenNumber('--dur-ghost-hold'),fadeMs:tokenNumber('--dur-ghost-fade')});
+let cardOpen=false,lens='flow', idleTimer, lastPanelTrigger=null;
 function layout(){const width=$('stage').clientWidth;$('stage').dataset.layout=width<=tokenNumber('--bp-phone')?'phone':width<tokenNumber('--bp-two-views')?'narrow':'wide';scene?.resize();}
 new ResizeObserver(layout).observe($('stage'));layout();
 function wake(){
@@ -66,22 +72,33 @@ function adjust(open){$('adjust-panel').hidden=!open;$('adjust-toggle').setAttri
 $('adjust-toggle').onclick=()=>adjust($('adjust-panel').hidden);$('close-adjust').onclick=()=>{adjust(false);$('adjust-toggle').focus();};
 function setLens(next){lens=next;document.querySelectorAll('[data-lens]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.lens===lens));$('lens-card').hidden=lens==='flow';$('lens-title').textContent=lens;for(const id of ['parts','equation','forces','economics'])$(id+'-content').hidden=lens!==id;wake();}
 document.querySelectorAll('[data-lens]').forEach(b=>b.onclick=()=>setLens(b.dataset.lens));$('close-lens').onclick=()=>setLens('flow');
-document.addEventListener('keydown',e=>{if(e.key!=='Escape'||$('video-dialog').open)return;if(!$('adjust-panel').hidden){adjust(false);$('adjust-toggle').focus();}else if(document.querySelector('.drawer:not([hidden])')){closePanels();lastPanelTrigger?.focus();}else setLens('flow');});
+document.addEventListener('keydown',e=>{if(e.key!=='Escape'||$('video-dialog').open)return;if(!$('adjust-panel').hidden){adjust(false);$('adjust-toggle').focus();}else if(document.querySelector('.drawer:not([hidden])')){closePanels();lastPanelTrigger?.focus();}else if(cardOpen){cardOpen=false;$('part-card').hidden=true;$('anchor-lines').setAttribute('hidden','');}else setLens('flow');});
 function showSubtitle(text){$('subtitle').textContent=text;$('subtitle').hidden=!text;}
 function toast(text){$('toast').textContent=text;$('toast').hidden=false;clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('toast').hidden=true,tokenNumber('--dur-toast'));}
-function setState(patch){state=normalizeState({...state,...patch});renderState();save();wake();}
+function setState(patch){const next=normalizeState({...state,...patch});comparison.record(state,next,performance.now());state=next;beforeSignature='';if(Object.hasOwn(patch,'selected'))cardOpen=true;renderState();save();wake();}
 function renderState(){
   const m=calculate(state),part=parts[state.selected];
-  $('selected-label').textContent=part.label;$('part-name').textContent=part.label;$('part-description').textContent=part.description;$('part-index').textContent=`${part.index} / 05`;
+  $('selected-label').textContent=part.label;$('part-name').textContent=part.label;$('part-description').textContent=part.job;$('part-index').textContent=`${part.index} / 05`;
   for(const key of ['powerKw','exhaustKms','efficiency'])$(key).value=state[key];
   $('powerKw-value').textContent=`${state.powerKw.toFixed(1)} kW`;$('exhaustKms-value').textContent=`${state.exhaustKms.toFixed(0)} km/s`;$('efficiency-value').textContent=`${Math.round(state.efficiency*100)}%`;
+  const partMetric={tank:['Propellant flow',`${m.massFlowMgS.toFixed(2)} mg/s`],ppu:['Electrical input',`${state.powerKw.toFixed(1)} kW`],chamber:['Useful beam power (model)',`${m.usefulPowerW.toFixed(0)} W`],grids:['Ideal Xe⁺ potential',`${m.gridVoltageV.toFixed(0)} V`],neutralizer:['Beam current to balance',`${m.beamCurrentA.toFixed(2)} A`]}[state.selected];
+  $('part-metric-label').textContent=partMetric[0];$('part-metric-value').textContent=partMetric[1];
   $('thrust').innerHTML=`${m.thrustMN.toFixed(1)} <small>mN</small>`;$('massflow').innerHTML=`${m.massFlowMgS.toFixed(2)} <small>mg/s</small>`;$('beam').innerHTML=`${m.usefulPowerW.toFixed(0)} <small>W</small>`;$('loss').textContent=`${m.lossW.toFixed(0)} W not in directed beam`;
   $('causal-text').textContent='Hold power and efficiency fixed: doubling exhaust speed halves thrust and reduces propellant flow to one quarter.';
   $('explode').setAttribute('aria-pressed',state.exploded);$('flow').setAttribute('aria-pressed',state.flow);$('pause').textContent=state.playing?'Ⅱ':'▶';$('pause').setAttribute('aria-label',state.playing?'Pause animation':'Play animation');
   document.querySelectorAll('[data-part]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.part===state.selected));
 }
-for(const key of ['powerKw','exhaustKms','efficiency'])$(key).addEventListener('input',e=>setState({[key]:Number(e.target.value)}));
-document.querySelectorAll('[data-part]').forEach(b=>b.addEventListener('click',()=>{setState({selected:b.dataset.part});setLens('parts');}));
+for(const key of ['powerKw','exhaustKms','efficiency']){
+  const input=$(key);
+  input.addEventListener('pointerdown',()=>comparison.begin(state));
+  input.addEventListener('keydown',e=>{if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','PageUp','PageDown'].includes(e.key))comparison.begin(state);});
+  input.addEventListener('input',e=>setState({[key]:Number(e.target.value)}));
+  for(const event of ['change','pointerup','pointercancel','keyup','blur'])input.addEventListener(event,()=>comparison.end(performance.now()));
+}
+window.addEventListener('pointerup',()=>comparison.end(performance.now()));window.addEventListener('pointercancel',()=>comparison.end(performance.now()));
+$('scene').addEventListener('beam-drag',e=>{const {phase,exhaustKms}=e.detail;wake();if(phase==='start')comparison.begin(state);if(phase==='change')setState({exhaustKms});if(phase==='end'||phase==='cancel')comparison.end(performance.now());});
+$('close-part').onclick=()=>{cardOpen=false;$('part-card').hidden=true;$('anchor-lines').setAttribute('hidden','');};
+document.querySelectorAll('[data-part]').forEach(b=>b.addEventListener('click',()=>{setState({selected:b.dataset.part});$('lens-card').hidden=true;}));
 $('explode').onclick=()=>setState({exploded:!state.exploded});$('flow').onclick=()=>setState({flow:!state.flow});$('pause').onclick=()=>setState({playing:!state.playing});$('reset-model').onclick=()=>setState({...DEFAULT_STATE});$('camera-reset').onclick=()=>scene?.resetCamera();
 $('focus-mode').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();}catch{toast('Full screen is unavailable in this browser. The model already fills the window.');}};
 function addMessage(role,text,{saveMessage=true}={}){
@@ -126,8 +143,40 @@ let clipSignature='';
 async function refreshClips(){try{const data=await api('/api/clips');const sig=JSON.stringify(data);if(sig!==clipSignature){clipSignature=sig;clips=data.clips||[];jobs=data.jobs||[];renderClips();}}catch(error){$('render-hint').textContent=`Gallery unavailable: ${error.message}`;}}
 $('generate-video').onclick=async()=>{if(renderBusy)return;renderBusy=true;$('generate-video').disabled=true;try{await api('/api/clips',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({state})});toast('Creating a narrated comparison from these settings.');await refreshClips();}catch(error){toast(error.message);renderBusy=false;$('generate-video').disabled=false;}};
 async function status(){try{const s=await api('/api/status');$('connection').textContent=s.codex?'Codex connected':'Codex unavailable';$('connection').classList.toggle('online',s.codex);$('connection').title=s.detail||'';if(!s.kokoro)$('render-hint').textContent='Kokoro is unavailable. Existing clips still play.';}catch{$('connection').textContent='Server unavailable';}}
-renderState();try{scene=createThrusterScene($('scene'),id=>{setState({selected:id});setLens('parts');});}catch(error){$('scene').textContent='The 3D view could not start. The model controls and conversation remain available.';console.error(error);}
-let last=performance.now();function frame(now){const dt=Math.min((now-last)/1000,.06);last=now;scene?.update({...state,lens},calculate(state),dt);requestAnimationFrame(frame);}requestAnimationFrame(frame);
+renderState();try{scene=createThrusterScene($('scene'),id=>{setState({selected:id});$('lens-card').hidden=true;});}catch(error){$('scene').textContent='The 3D view could not start. The model controls and conversation remain available.';console.error(error);}
+function renderBefore(previous){
+  const old=previous?.state,metrics=previous?.metrics;
+  const before=(current,former,unit,changed)=>`${old&&changed?`<span class="before-value" style="opacity:${previous.opacity}">${former} ▸ </span>`:''}${current} <small>${unit}</small>`;
+  $('powerKw-value').innerHTML=before(state.powerKw.toFixed(1),old?.powerKw.toFixed(1),'kW',old?.powerKw!==state.powerKw);
+  $('exhaustKms-value').innerHTML=before(state.exhaustKms.toFixed(1),old?.exhaustKms.toFixed(1),'km/s',old?.exhaustKms!==state.exhaustKms);
+  $('efficiency-value').innerHTML=before(Math.round(state.efficiency*100),Math.round((old?.efficiency||0)*100),'%',old?.efficiency!==state.efficiency);
+  $('thrust').innerHTML=before(calculate(state).thrustMN.toFixed(1),metrics?.thrustMN.toFixed(1),'mN',true);
+}
+let beforeSignature='';
+function updateAnchoredUI(previous){
+  const anchors=scene?.getAnchors?.();if(!anchors||!Object.keys(anchors.parts||{}).length){$('part-card').hidden=!cardOpen||!!document.querySelector('.drawer:not([hidden])');$('part-card').style.transform=`translate(${tokenNumber('--stage-edge')}px,${tokenNumber('--lens-card-top')}px)`;$('anchor-lines').setAttribute('hidden','');return;}
+  const width=$('stage').clientWidth,height=$('stage').clientHeight,edge=tokenNumber('--stage-edge'),gap=tokenNumber('--s5');
+  const blocker=!!document.querySelector('.drawer:not([hidden])');
+  const point=anchors.parts?.[state.selected];
+  const visible=cardOpen&&point?.visible&&!blocker;
+  $('part-card').hidden=!visible;$('anchor-lines').toggleAttribute('hidden',!visible);
+  if(visible){
+    const card=$('part-card'),cw=card.offsetWidth,ch=card.offsetHeight;
+    const phone=$('stage').dataset.layout==='phone';
+    const bottom=height-tokenNumber(phone?'--phone-dock-clearance':'--dock-clearance');
+    const x=Math.max(edge,Math.min(width-edge-cw,phone?point.x-cw/2:point.x+gap));
+    const y=Math.max(tokenNumber('--lens-card-top'),Math.min(bottom-ch,phone?point.y-ch-gap:point.y-ch/2));
+    card.style.transform=`translate(${x}px,${y}px)`;
+    const lx=Math.max(x,Math.min(x+cw,point.x)),ly=Math.max(y,Math.min(y+ch,point.y));
+    for(const [key,value]of Object.entries({x1:point.x,y1:point.y,x2:lx,y2:ly}))$('part-leader').setAttribute(key,value);
+    for(const [key,value]of Object.entries({cx:point.x,cy:point.y,r:SCENE_LOOK.labels.dotRadiusCard}))$('part-anchor').setAttribute(key,value);
+  }
+  const tip=anchors.beamTip;$('beam-hint').hidden=!tip?.visible||blocker||cardOpen;
+  if(!$('beam-hint').hidden){$('beam-tip-value').textContent=`${state.exhaustKms.toFixed(1)} km/s`;$('beam-hint').style.transform=`translate(${Math.max(edge,Math.min(width-$('beam-hint').offsetWidth-tokenNumber('--lens-rail-width')-edge-gap,tip.x))}px,${Math.max(tokenNumber('--lens-card-top'),tip.y-gap-$('beam-hint').offsetHeight)}px)`;}
+  const oldTip=anchors.previousBeamTip;$('previous-tag').hidden=!previous||!oldTip?.visible||blocker;
+  if(!$('previous-tag').hidden){const p=previous.state;$('previous-tag').textContent=`Before · ${p.powerKw.toFixed(1)} kW · ${p.exhaustKms.toFixed(1)} km/s · ${Math.round(p.efficiency*100)}% · ${previous.metrics.thrustMN.toFixed(1)} mN`;$('previous-tag').style.opacity=previous.opacity;$('previous-tag').style.transform=`translate(${Math.max(edge,Math.min(width-$('previous-tag').offsetWidth-tokenNumber('--lens-rail-width')-edge-gap,oldTip.x))}px,${Math.min(height-tokenNumber('--dock-clearance')-gap,oldTip.y+gap)}px)`;}
+}
+let last=performance.now();function frame(now){const dt=Math.min((now-last)/1000,.06);last=now;const previous=comparison.snapshot(now);scene?.update({...state,lens,previousBeam:previous},calculate(state),dt);updateAnchoredUI(previous);const signature=JSON.stringify([state.powerKw,state.exhaustKms,state.efficiency,previous]);if(signature!==beforeSignature){renderBefore(previous);beforeSignature=signature;}requestAnimationFrame(frame);}requestAnimationFrame(frame);
 window.addEventListener('pagehide',()=>{save();scene?.dispose();});
 await Promise.allSettled([status(),refreshClips()]);setInterval(refreshClips,tokenNumber('--dur-clip-refresh'));
-window.scienceTerminal={getState:()=>({...state}),getMetrics:()=>calculate(state),setState,setLens,getHistory:()=>history.map(m=>({...m})),getClips:()=>clips.map(c=>({...c}))};
+window.scienceTerminal={getState:()=>({...state}),getMetrics:()=>calculate(state),setState,setLens,getAnchors:()=>scene?.getAnchors?.(),getComparison:()=>comparison.snapshot(performance.now()),getHistory:()=>history.map(m=>({...m})),getClips:()=>clips.map(c=>({...c}))};

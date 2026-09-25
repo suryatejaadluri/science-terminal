@@ -50,4 +50,9 @@ The 3D model now fills the window. Floating controls disappear after four second
 
 Use the right rail for one view at a time: Parts, Flow, Forces, Equation or Economics. The Forces arrow illustrates the calculated thrust direction and magnitude; it is not a force-field solver. The Economics view explains missing evidence without inventing costs. **Adjust** opens the exact parameter sliders. The clock button opens conversation history; **Explanations** opens the existing narrated-video gallery and generation controls. Escape closes an open panel. The topic path describes the current demo rather than a spacecraft-wide navigation hierarchy.
 
-The local design package is the visual source of truth. Phases 1 and 2 are implemented. Guided tours, live graph panels and simultaneous views remain deferred until real research use.
+The local design package is the visual source of truth. Phases 1–3 are implemented. Guided tours, live graph panels and simultaneous views remain deferred until real research use.
+
+
+Tap a part to attach one card to its position; it follows rotation and the exploded assembly. Each card has one job, a calculated live quantity and a **Why?** question. Drag the sage beam ring to change exhaust speed, or use **Adjust** with the keyboard. A physical change keeps the complete starting state of the gesture for 12 seconds after release, then fades over 1.5 seconds. Selection, camera and flow changes do not replace that baseline. The dashed beam and numbers use the same snapshot.
+
+The card's ideal accelerating potential is `mXe × v² / (2e)` and its beam current is `mass flow × e / mXe`, assuming singly charged xenon with mean atomic mass 131.293 u. Their product equals useful beam power. These are ideal beam quantities, not predicted hardware operating voltages, real neutralizer currents or a plasma simulation. Projected cards follow visible camera coordinates; they do not perform full CAD occlusion analysis.
